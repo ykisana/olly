@@ -33,8 +33,12 @@ record RoomEnvelope(
     return new RoomEnvelope(hostTokenHash, Map.of(), List.of(), gameState, null);
   }
 
+  boolean isHost(String tokenHash) {
+    return RoomTokens.matches(hostTokenHash, tokenHash);
+  }
+
   Viewer resolveActor(String tokenHash) {
-    if (RoomTokens.matches(hostTokenHash, tokenHash)) {
+    if (isHost(tokenHash)) {
       return Viewer.host();
     }
     for (StoredParticipant participant : participants.values()) {

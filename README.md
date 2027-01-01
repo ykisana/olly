@@ -285,7 +285,10 @@ Metrics are on port 8081 of each pod.
 While Kafka, Valkey or PostgreSQL can't answer, for example until Kafka elects new leaders for a dead broker's partitions, requests that need them get `503` with `Retry-After` (`SERVICE_UNAVAILABLE` in GraphQL).
 Reading, voting and room inputs with the same id are safe to repeat.
 Another request may have worked although it failed, if PostgreSQL's answer got lost.
-Send an `Idempotency-Key`, a new UUID each time, when you create a session or an interaction (`idempotencyKey` in GraphQL). If you repeat the request with the same key, you get the one it already created.
+So that repeating it can't leave you with two, send something you can repeat:
+- To create a session or an interaction, an `Idempotency-Key` (`idempotencyKey` in GraphQL): a new UUID for each. With the same key, you get the one it already created.
+- To open or join a room, a room token of your own in `X-Room-Token` (`hostToken` or `resumeToken` in GraphQL): 32 random bytes in Base64 for URLs, without padding. With the same token, you get the same room or seat.
+
 In GraphQL, a mutation has worked if the `path` of the error goes on after its name: then only a field of its result failed.
 A room command that may already have been stored gets `409` instead, so check the room before repeating it.
 

@@ -57,8 +57,8 @@ class RoomGraphQlController {
 
   @MutationMapping
   @PreAuthorize("hasRole('OPERATOR')")
-  OpenedRoomPayload openRoom(@Argument UUID sessionId) {
-    OpenedRoom opened = rooms.openForSession(sessionId);
+  OpenedRoomPayload openRoom(@Argument UUID sessionId, @Argument String hostToken) {
+    OpenedRoom opened = rooms.openForSession(sessionId, hostToken);
     return new OpenedRoomPayload(
         opened.roomId(),
         opened.sessionId(),
@@ -72,7 +72,8 @@ class RoomGraphQlController {
 
   @MutationMapping
   JoinedRoomPayload joinRoom(@Argument JoinRoomInput input) {
-    JoinedRoom joined = rooms.joinByCode(input.joinCode(), input.displayName());
+    JoinedRoom joined =
+        rooms.joinByCode(input.joinCode(), input.displayName(), input.resumeToken());
     return new JoinedRoomPayload(
         joined.roomId(),
         joined.sessionId(),
@@ -152,7 +153,7 @@ class RoomGraphQlController {
         .build();
   }
 
-  record JoinRoomInput(String joinCode, String displayName) {}
+  record JoinRoomInput(String joinCode, String displayName, String resumeToken) {}
 
   record SendRoomInput(UUID roomId, String token, UUID inputId, String kind, Object payload) {}
 

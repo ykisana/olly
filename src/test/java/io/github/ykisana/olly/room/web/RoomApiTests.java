@@ -8,6 +8,7 @@ import io.github.ykisana.olly.room.RoomGame;
 import io.github.ykisana.olly.room.TestCounterRoomGame;
 import io.github.ykisana.olly.session.SessionKind;
 import io.github.ykisana.olly.session.SessionType;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -191,6 +192,66 @@ class RoomApiTests {
                   .body(JSON);
           assertThat((Map<String, Object>) hostView.get("view")).containsEntry("phase", "EXPIRED");
         });
+  }
+
+  @Test
+  void aRepeatedRequestGetsTheSameRoomAndSeatOnBothApis() {
+    Map<String, Object> session = createSession("acme.counter");
+    String hostToken = "h".repeat(43);
+    String aliceToken = "a".repeat(43);
+    Map<String, Object> joinCode = Map.of("joinCode", session.get("joinCode"));
+
+    Map<String, Object> opened =
+        postWithToken("/api/v1/sessions/" + session.get("id") + "/room", hostToken, Map.of())
+            .getBody();
+    Map<String, Object> joined =
+        postWithToken("/api/v1/rooms/join", aliceToken, with(joinCode, "displayName", "Alice"))
+            .getBody();
+    Map<String, Object> openedAgain =
+        graphQlData(
+            Map.of(
+                "query",
+                "mutation($id: ID!, $token: String) { openRoom(sessionId: $id, hostToken: $token) {"
+                    + " roomId hostToken } }",
+                "variables",
+                Map.of("id", session.get("id"), "token", hostToken)),
+            "openRoom");
+    Map<String, Object> joinedAgain =
+        graphQlData(
+            Map.of(
+                "query",
+                "mutation($input: JoinRoomInput!) { joinRoom(input: $input) {"
+                    + " roomId sessionId participantId displayName resumeToken version nextDeadline view } }",
+                "variables",
+                Map.of(
+                    "input",
+                    with(with(joinCode, "displayName", "Alice"), "resumeToken", aliceToken))),
+            "joinRoom");
+
+    assertThat(openedAgain)
+        .isEqualTo(Map.of("roomId", opened.get("roomId"), "hostToken", hostToken));
+    assertThat(joinedAgain).isEqualTo(joined);
+    assertThat(
+            postWithToken("/api/v1/rooms/join", "guessable", with(joinCode, "displayName", "Eve"))
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+  }
+
+  private static Map<String, Object> with(Map<String, Object> map, String name, Object value) {
+    Map<String, Object> more = new HashMap<>(map);
+    more.put(name, value);
+    return more;
+  }
+
+  private ResponseEntity<Map<String, Object>> postWithToken(
+      String path, String token, Map<String, Object> body) {
+    return http.post()
+        .uri(path)
+        .header("X-Room-Token", token)
+        .contentType(APPLICATION_JSON)
+        .body(body)
+        .retrieve()
+        .toEntity(JSON);
   }
 
   @Test

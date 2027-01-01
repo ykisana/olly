@@ -17,7 +17,7 @@ test('friends play a round in a prompt room', { timeout: 60_000 }, async (t) => 
   const [ann, ben, cleo] = [
     await player(browser, code, 'Ann'),
     await player(browser, code, 'Ben'),
-    await player(browser, code, 'Cleo'),
+    await player(browser, code, 'Cleo', { losesAnswer: true }),
   ];
   await host.getByText('Cleo').waitFor();
   assert.deepEqual(await host.locator('#roster').locator('.pill').allInnerTexts(), [
@@ -59,13 +59,20 @@ async function loseFirst(page, kind) {
   });
 }
 
-/** Joins with a double click on a slow connection. */
-async function player(browser, code, name) {
+/** Joins with a double click on a slow connection, and again if the first answer gets lost. */
+async function player(browser, code, name, { losesAnswer = false } = {}) {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.route('**/rooms/join', async (route) => {
     await setTimeout(500);
-    await route.continue();
+    if (losesAnswer) {
+      losesAnswer = false;
+      await route.fetch();
+      await route.abort();
+      await page.getByRole('button', { name: 'Join room' }).click();
+    } else {
+      await route.continue();
+    }
   });
   await page.goto(`${olly}/room-play.html?code=${code}`);
   await page.getByLabel('Your name').fill(name);

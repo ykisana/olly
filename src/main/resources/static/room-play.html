@@ -59,6 +59,7 @@
   <script type="module">
     const $ = (id) => document.getElementById(id);
     const STORAGE_KEY = "olly.prompt.player";
+    let token = newToken(); // Trying to join again must not take a second seat.
     let seat;
     let socket;
     let reconnectTimer;
@@ -99,10 +100,16 @@
       }
     }
 
-    async function api(method, path, body) {
+    /** A token for a new seat, as Olly wants it. */
+    function newToken() {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
+    }
+
+    async function api(method, path, body, headers = {}) {
       const response = await fetch("/api/v1" + path, {
         method,
-        headers: body ? { "Content-Type": "application/json" } : {},
+        headers: { ...(body && { "Content-Type": "application/json" }), ...headers },
         body: body ? JSON.stringify(body) : undefined,
       });
       const data = await response.json().catch(() => null);
@@ -267,7 +274,9 @@
       const code = $("code").value.trim().toUpperCase();
       const displayName = $("display-name").value.trim();
       try {
-        const joined = await api("POST", "/rooms/join", { joinCode: code, displayName });
+        const joined = await api("POST", "/rooms/join", { joinCode: code, displayName }, { "X-Room-Token": token });
+        if (!joined) throw new Error("Olly's answer got lost. Join again.");
+        token = newToken();
         seat = {
           roomId: joined.roomId,
           joinCode: code,
