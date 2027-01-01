@@ -6,7 +6,6 @@ plugins {
 }
 
 group = "io.github.ykisana"
-version = "0.0.1-SNAPSHOT"
 description = "Open Live Interactions"
 
 java {

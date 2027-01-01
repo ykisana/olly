@@ -2,5 +2,6 @@
 !gradle
 !gradlew
 !build.gradle.kts
+!gradle.properties
 !settings.gradle.kts
 !src/main

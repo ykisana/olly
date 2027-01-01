@@ -1,0 +1,43 @@
+name: Release
+on:
+  push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] }
+concurrency: { group: release, queue: max }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Find out whether this is the highest version
+        id: version
+        run: |
+          tags=$(git ls-remote --refs --tags --sort=v:refname origin)
+          highest=$(cut -d/ -f3- <<< "$tags" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
+          echo "latest=$([ "$highest" = "$GITHUB_REF_NAME" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: image
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: type=semver,pattern={{version}}
+          flavor: latest=${{ steps.version.outputs.latest }}
+      - uses: docker/build-push-action@v7
+        with:
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ steps.image.outputs.version }}
+          tags: ${{ steps.image.outputs.tags }}
+          labels: ${{ steps.image.outputs.labels }}
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.version.outputs.latest }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest="$LATEST"
