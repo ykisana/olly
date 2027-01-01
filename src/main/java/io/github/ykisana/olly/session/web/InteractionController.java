@@ -15,6 +15,8 @@ import io.github.ykisana.olly.session.InvalidKindException;
 import io.github.ykisana.olly.session.SessionNotFoundException;
 import io.github.ykisana.olly.session.UnknownInteractionKindException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -49,14 +52,22 @@ class InteractionController {
     this.types = types;
   }
 
+  @Operation(
+      description =
+          "Send an Idempotency-Key, a new UUID for each interaction, to repeat the request safely if its"
+              + " answer gets lost.")
   @PostMapping(path = "/sessions/{sessionId}/interactions", version = "v1")
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<InteractionResponse> createInteraction(
       @PathVariable UUID sessionId,
+      @Parameter(schema = @Schema(format = "uuid"))
+          @RequestHeader(name = "Idempotency-Key", required = false)
+          String idempotencyKey,
       @Valid @RequestBody CreateInteractionRequest request,
       UriComponentsBuilder uri) {
     Interaction interaction =
-        interactions.create(sessionId, new InteractionKind(request.kind()), request.definition());
+        interactions.create(
+            sessionId, new InteractionKind(request.kind()), request.definition(), idempotencyKey);
     URI location =
         uri.path("/api/v1/interactions/{id}").buildAndExpand(interaction.getId()).toUri();
     return ResponseEntity.created(location).body(toResponse(interaction));

@@ -18,6 +18,9 @@ public class Session {
   /** The join code while the session is open, so guests can find it; null once closed. */
   private String liveJoinCode;
 
+  /** The key that the request to create it had, if any. */
+  private final UUID idempotencyKey;
+
   private final SessionKind kind;
   private State state;
   @Version private Integer version;
@@ -31,6 +34,7 @@ public class Session {
       UUID tenantId,
       String joinCode,
       String liveJoinCode,
+      UUID idempotencyKey,
       SessionKind kind,
       State state,
       Integer version,
@@ -41,6 +45,7 @@ public class Session {
     this.tenantId = tenantId;
     this.joinCode = joinCode;
     this.liveJoinCode = liveJoinCode;
+    this.idempotencyKey = idempotencyKey;
     this.kind = kind;
     this.state = state;
     this.version = version;
@@ -49,8 +54,10 @@ public class Session {
     this.closedAt = closedAt;
   }
 
-  static Session open(UUID id, UUID tenantId, String joinCode, SessionKind kind) {
-    return new Session(id, tenantId, joinCode, joinCode, kind, State.OPEN, null, null, null, null);
+  static Session open(
+      UUID id, UUID tenantId, String joinCode, UUID idempotencyKey, SessionKind kind) {
+    return new Session(
+        id, tenantId, joinCode, joinCode, idempotencyKey, kind, State.OPEN, null, null, null, null);
   }
 
   void close(Instant now) {

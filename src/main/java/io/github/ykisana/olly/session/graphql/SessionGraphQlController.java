@@ -52,7 +52,7 @@ class SessionGraphQlController {
   @MutationMapping
   @PreAuthorize("hasRole('OPERATOR')")
   Session createSession(@Argument CreateSessionInput input) {
-    return sessions.create(new SessionKind(input.kind()));
+    return sessions.create(new SessionKind(input.kind()), input.idempotencyKey());
   }
 
   @GraphQlExceptionHandler({UnknownSessionKindException.class, IllegalArgumentException.class})
@@ -65,7 +65,7 @@ class SessionGraphQlController {
         .build();
   }
 
-  record CreateSessionInput(String kind) {}
+  record CreateSessionInput(String kind, String idempotencyKey) {}
 
   record SessionKindInfo(String id, String displayName) {}
 }

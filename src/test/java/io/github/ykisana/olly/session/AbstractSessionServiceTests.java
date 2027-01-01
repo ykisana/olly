@@ -1,12 +1,16 @@
 package io.github.ykisana.olly.session;
 
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.ykisana.olly.identity.TenantContext;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,6 +33,25 @@ abstract class AbstractSessionServiceTests {
     assertThat(session.getJoinCode()).matches("[A-HJ-NP-Z2-9]{6}");
     assertThat(session.getId().version()).isEqualTo(7);
     assertThat(session.getCreatedAt()).isNotNull().isEqualTo(session.getUpdatedAt());
+  }
+
+  @Test
+  void createsOneSessionForRequestsWithTheSameKey() {
+    String key = UUID.randomUUID().toString();
+
+    List<UUID> created =
+        IntStream.range(0, 8)
+            .mapToObj(_ -> supplyAsync(() -> sessions.create(SessionKind.POLL, key).getId()))
+            .toList()
+            .stream()
+            .map(CompletableFuture::join)
+            .toList();
+
+    assertThat(created).containsOnly(created.getFirst());
+    assertThat(sessions.create(SessionKind.POLL, UUID.randomUUID().toString()).getId())
+        .isNotEqualTo(created.getFirst());
+    assertThatThrownBy(() -> sessions.create(SessionKind.QUIZ, key))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
   }
 
   @Test

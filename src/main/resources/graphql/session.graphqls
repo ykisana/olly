@@ -16,6 +16,8 @@ type Mutation {
 input CreateSessionInput {
   "A kind from sessionKinds, such as poll."
   kind: String!
+  "A new UUID for each session, to repeat the mutation safely if its answer gets lost."
+  idempotencyKey: ID
 }
 
 input CreateInteractionInput {
@@ -24,6 +26,8 @@ input CreateInteractionInput {
   kind: String!
   "Settings for the kind, such as a poll's question and options."
   definition: JSON!
+  "A new UUID for each interaction, to repeat the mutation safely if its answer gets lost."
+  idempotencyKey: ID
 }
 
 type Session {

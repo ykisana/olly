@@ -9,6 +9,9 @@ import org.springframework.data.repository.ListCrudRepository;
 interface InteractionRepository extends ListCrudRepository<Interaction, UUID> {
   Optional<Interaction> findByTenantIdAndId(UUID tenantId, UUID id);
 
+  Optional<Interaction> findByTenantIdAndSessionIdAndIdempotencyKey(
+      UUID tenantId, UUID sessionId, UUID idempotencyKey);
+
   List<Interaction> findByTenantIdAndSessionIdAndIdGreaterThanOrderById(
       UUID tenantId, UUID sessionId, UUID above, Limit limit);
 

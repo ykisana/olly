@@ -1515,7 +1515,17 @@
     },
     "/api/v1/sessions" : {
       "post" : {
+        "description" : "Send an Idempotency-Key, a new UUID for each session, to repeat the request safely if its answer gets lost.",
         "operationId" : "createSession",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1619,11 +1629,20 @@
         "tags" : [ "Interactions" ]
       },
       "post" : {
+        "description" : "Send an Idempotency-Key, a new UUID for each interaction, to repeat the request safely if its answer gets lost.",
         "operationId" : "createInteraction",
         "parameters" : [ {
           "in" : "path",
           "name" : "sessionId",
           "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
           "schema" : {
             "format" : "uuid",
             "type" : "string"

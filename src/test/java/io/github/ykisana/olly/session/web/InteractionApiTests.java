@@ -91,6 +91,72 @@ class InteractionApiTests {
   }
 
   @Test
+  void aRepeatedRequestCreatesNothingNewOnEitherApi() {
+    String key = UUID.randomUUID().toString();
+    String session =
+        "mutation($key: ID) { createSession(input: {kind: \"poll\", idempotencyKey: $key}) { id } }";
+    String interaction =
+        "mutation($input: CreateInteractionInput!) { createInteraction(input: $input) "
+            + FIELDS
+            + " }";
+
+    String sessionId =
+        (String) postWithKey("/api/v1/sessions", key, Map.of("kind", "poll")).getBody().get("id");
+    String path = "/api/v1/sessions/" + sessionId + "/interactions";
+    Map<String, Object> poll =
+        postWithKey(path, key, Map.of("kind", "poll", "definition", POLL)).getBody();
+
+    assertThat(
+            graphQlData(Map.of("query", session, "variables", Map.of("key", key)), "createSession"))
+        .containsEntry("id", sessionId);
+    assertThat(
+            graphQlData(
+                Map.of(
+                    "query",
+                    interaction,
+                    "variables",
+                    Map.of(
+                        "input",
+                        Map.of(
+                            "sessionId", sessionId,
+                            "kind", "poll",
+                            "definition", POLL,
+                            "idempotencyKey", key))),
+                "createInteraction"))
+        .isEqualTo(poll);
+    assertThat(postWithKey("/api/v1/sessions", key, Map.of("kind", "quiz")).getStatusCode())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+    assertThat(
+            postWithKey(
+                    path,
+                    key,
+                    Map.of(
+                        "kind",
+                        "poll",
+                        "definition",
+                        Map.of("question", "Tea?", "options", List.of("Yes", "No"))))
+                .getStatusCode())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+  }
+
+  @Test
+  void refusesAnEmptyKey() {
+    assertThat(postWithKey("/api/v1/sessions", "", Map.of("kind", "poll")).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+  }
+
+  private ResponseEntity<Map<String, Object>> postWithKey(
+      String path, String key, Map<String, Object> body) {
+    return http.post()
+        .uri(path)
+        .header("Idempotency-Key", key)
+        .contentType(APPLICATION_JSON)
+        .body(body)
+        .retrieve()
+        .toEntity(JSON);
+  }
+
+  @Test
   void opensOverRestAndClosesOverGraphQl() {
     String id = (String) postInteraction(createSession(), "poll", POLL).getBody().get("id");
 

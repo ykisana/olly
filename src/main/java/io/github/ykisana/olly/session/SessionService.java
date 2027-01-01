@@ -42,10 +42,33 @@ public class SessionService {
   }
 
   public Session create(SessionKind kind) {
+    return create(kind, null);
+  }
+
+  /**
+   * Creates a session, or returns the one that an earlier request with the same key created.
+   *
+   * @param idempotencyKey a UUID, or null to always create one
+   * @throws IdempotencyKeyReusedException if that one has another kind
+   */
+  public Session create(SessionKind kind, String idempotencyKey) {
+    UUID key = InvalidIdempotencyKeyException.requireValid(idempotencyKey);
     types.require(kind);
     UUID tenantId = tenants.currentTenantId();
-    for (int attempt = 1; ; attempt++) {
-      Session session = Session.open(Ids.newId(), tenantId, joinCodes.next(), kind);
+    RuntimeException duplicate = null;
+    for (int attempt = 0; ; attempt++) {
+      if (key != null) {
+        Optional<Session> created = sessions.findByTenantIdAndIdempotencyKey(tenantId, key);
+        if (created.isPresent()) {
+          return created
+              .filter(session -> session.getKind().equals(kind))
+              .orElseThrow(() -> new IdempotencyKeyReusedException(key));
+        }
+      }
+      if (attempt == MAX_JOIN_CODE_ATTEMPTS) {
+        throw duplicate;
+      }
+      Session session = Session.open(Ids.newId(), tenantId, joinCodes.next(), key, kind);
       try {
         return transactions.execute(_ -> {
           Session saved = sessions.save(session);
@@ -59,9 +82,10 @@ public class SessionService {
           return saved;
         });
       } catch (RuntimeException e) {
-        if (!isDuplicateKey(e) || attempt == MAX_JOIN_CODE_ATTEMPTS) {
+        if (!isDuplicateKey(e)) {
           throw e;
         }
+        duplicate = e;
       }
     }
   }
@@ -86,7 +110,7 @@ public class SessionService {
     return saved;
   }
 
-  private static boolean isDuplicateKey(Throwable e) {
+  static boolean isDuplicateKey(Throwable e) {
     for (Throwable cause = e; cause != null; cause = cause.getCause()) {
       if (cause instanceof DuplicateKeyException) {
         return true;

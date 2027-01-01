@@ -1,5 +1,6 @@
 package io.github.ykisana.olly.session;
 
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -7,8 +8,11 @@ import io.github.ykisana.olly.Page;
 import io.github.ykisana.olly.PageRequest;
 import io.github.ykisana.olly.identity.TenantContext;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +44,10 @@ abstract class AbstractInteractionServiceTests {
     return interactions.create(sessionId, InteractionKind.POLL, pollDefinition());
   }
 
+  private Interaction createPoll(UUID sessionId, String idempotencyKey) {
+    return interactions.create(sessionId, InteractionKind.POLL, pollDefinition(), idempotencyKey);
+  }
+
   @Test
   void createsADraftInTheSession() {
     Session session = sessions.create(SessionKind.POLL);
@@ -51,6 +59,34 @@ abstract class AbstractInteractionServiceTests {
     assertThat(interaction.getTenantId()).isEqualTo(TenantContext.DEFAULT_TENANT_ID);
     assertThat(interaction.getId().version()).isEqualTo(7);
     assertThat(interaction.getCreatedAt()).isNotNull().isEqualTo(interaction.getUpdatedAt());
+  }
+
+  @Test
+  void createsOneInteractionForRequestsWithTheSameKey() {
+    UUID session = sessions.create(SessionKind.POLL).getId();
+    String key = UUID.randomUUID().toString();
+
+    List<UUID> created =
+        IntStream.range(0, 8)
+            .mapToObj(_ -> supplyAsync(() -> createPoll(session, key).getId()))
+            .toList()
+            .stream()
+            .map(CompletableFuture::join)
+            .toList();
+
+    assertThat(created).containsOnly(created.getFirst());
+    JsonNode other = json.readTree("{\"question\": \"Tea?\", \"options\": [\"Yes\", \"No\"]}");
+    assertThatThrownBy(() -> interactions.create(session, InteractionKind.POLL, other, key))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+    assertThat(createPoll(sessions.create(SessionKind.POLL).getId(), key).getId())
+        .as("in another session")
+        .isNotEqualTo(created.getFirst());
+
+    interactions.open(created.getFirst());
+    sessions.close(session);
+    Interaction late = createPoll(session, key);
+    assertThat(late.getId()).isEqualTo(created.getFirst());
+    assertThat(late.getState()).isEqualTo(Interaction.State.OPEN);
   }
 
   @Test
