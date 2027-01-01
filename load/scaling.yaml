@@ -1,0 +1,5 @@
+# One api and core node, and $GATEWAYS gateways with half a CPU each. See README.md.
+services:
+  api: { deploy: { replicas: 1 } }
+  core: { deploy: { replicas: 1 } }
+  gateway: { cpus: 0.5, deploy: { replicas: "${GATEWAYS:-1}" } }

@@ -1,0 +1,54 @@
+# What every Olly node has in common.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: any
+spec:
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    spec:
+      automountServiceAccountToken: false
+      # Kubernetes would add variables like OLLY_GATEWAY_PORT, which look like Olly's settings.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - topologyKey: kubernetes.io/hostname
+          maxSkew: 1
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/name: olly }
+          matchLabelKeys: [app.kubernetes.io/component, pod-template-hash]
+      containers:
+        - name: olly
+          image: olly
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: olly }
+            - secretRef: { name: olly }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 8081 }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 2
+            failureThreshold: 90
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            timeoutSeconds: 5
+          # On the port that clients use, so a node with all the connections it can take gets no more.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

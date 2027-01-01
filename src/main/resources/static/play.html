@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Olly</title>
+  <link rel="stylesheet" href="olly.css">
+</head>
+<body>
+  <nav class="nav">
+    <strong>Polls &amp; Quizzes</strong>
+    <a href="room-play.html">Prompt room</a>
+  </nav>
+  <h1>Olly</h1>
+
+  <form id="join">
+    <label for="code">Join code</label>
+    <input id="code" required autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div class="row"><button type="submit">Join</button></div>
+  </form>
+
+  <section id="poll" hidden>
+    <p class="question" id="question"></p>
+    <div class="choices" id="choices"></div>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const POLL_INTERVAL_MS = 2000;
+    const TIMEOUT_MS = 10000;
+    const participantId = storedParticipantId();
+    let sessionId;
+    let current;
+    let chosen;
+    let sending;
+    let voteFailed = false;
+    let unconfirmed; // a vote that may have been stored, or still be on its way
+
+    function show(message, isError = false) {
+      if ($("status").textContent !== message) $("status").textContent = message;
+      $("status").classList.toggle("error", isError);
+    }
+
+    /**
+     * A random id, kept between visits if the browser allows it. crypto.randomUUID needs HTTPS,
+     * which a phone on the local network doesn't have, so it's built from getRandomValues.
+     */
+    function storedParticipantId() {
+      const id = uuid();
+      try {
+        const stored = localStorage.getItem("olly.participantId");
+        if (stored) return stored;
+        localStorage.setItem("olly.participantId", id);
+      } catch {
+        // It's only for this visit.
+      }
+      return id;
+    }
+
+    function uuid() {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    async function findSession(code) {
+      const response = await fetch("/graphql", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: `query($code: String!) {
+            sessionByJoinCode(code: $code) { id kind state latestInteraction { id state definition } }
+          }`,
+          variables: { code },
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const { data, errors } = await response.json();
+      if (!data || errors) throw new Error(`Olly answered ${response.status}`);
+      return data.sessionByJoinCode;
+    }
+
+    $("join").onsubmit = async (event) => {
+      event.preventDefault();
+      const code = $("code").value.trim().toUpperCase();
+      try {
+        const session = await findSession(code);
+        if (sessionId) return;
+        if (!session || session.state !== "OPEN") {
+          show("No live session has that code.", true);
+          return;
+        }
+        if (session.kind === "prompt") {
+          location.href = `room-play.html?code=${encodeURIComponent(code)}`;
+          return;
+        }
+        sessionId = session.id;
+        $("join").hidden = true;
+        update(session);
+        follow(code);
+      } catch {
+        show("Olly can't be reached. Try again.", true);
+      }
+    };
+
+    /** Asks again only after the last answer, because an older one could come later. */
+    async function follow(code) {
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        try {
+          const session = await findSession(code);
+          if (session?.id === sessionId) update(session);
+          else show("The session has ended.");
+        } catch {
+          show("Reconnecting…");
+        }
+      }
+    }
+
+    /** Shows the poll that was opened last, or waits for the host to open one. */
+    function update({ latestInteraction: latest }) {
+      if (latest && latest.id !== current?.id) {
+        current = latest;
+        chosen = undefined;
+        voteFailed = false;
+        drawChoices();
+      } else if (latest && current.state !== "CLOSED") {
+        current.state = latest.state;
+      }
+      render();
+    }
+
+    function drawChoices() {
+      $("poll").hidden = false;
+      $("question").textContent = current.definition.question;
+      $("choices").replaceChildren(...current.definition.options.map((option) => {
+        const button = document.createElement("button");
+        button.textContent = option.label;
+        button.onclick = () => vote(option);
+        return button;
+      }));
+    }
+
+    function render() {
+      const open = current?.state === "OPEN";
+      $("choices").querySelectorAll("button").forEach((button, i) => {
+        button.disabled = !open;
+        button.setAttribute("aria-pressed", String(current.definition.options[i].id === chosen?.id));
+      });
+      if (!current) show("Waiting for the host to open a poll.");
+      else if (!open) show("Voting has closed.");
+      else if (voteFailed) show("We couldn't confirm your vote. Try again.", true);
+      else if (chosen) show(`You voted ${chosen.label}. Tap another answer to change it.`);
+      else show("Tap your answer. You can change it until voting closes.");
+    }
+
+    /**
+     * One at a time, because the vote that Olly stores last counts, not the one sent last. For the
+     * same reason, an unconfirmed one goes first. With its old id, it only counts once.
+     */
+    async function vote(option) {
+      if (sending === current) return;
+      const interaction = current;
+      sending = interaction;
+      const votes = unconfirmed?.interaction === interaction ? [unconfirmed] : [];
+      if (votes[0]?.option !== option) votes.push({ interaction, option, voteId: uuid() });
+      let status;
+      for (const next of votes) {
+        const isNew = next !== unconfirmed;
+        unconfirmed = next;
+        status = await cast(next);
+        if (current !== interaction) return; // The host has opened another one.
+        // Olly didn't take it if it says so, unless it already had.
+        if (status === 202 || (isNew && status < 500)) unconfirmed = undefined;
+        if (status !== 202) break;
+        chosen = next.option;
+      }
+      sending = undefined;
+      if (status === 409) current.state = "CLOSED";
+      voteFailed = status !== 202;
+      render();
+    }
+
+    async function cast({ interaction, option, voteId }) {
+      const response = await fetch(`/api/v1/interactions/${interaction.id}/votes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voteId, participantId, choice: option.id }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }).catch(() => null);
+      return response?.status;
+    }
+
+    const code = new URLSearchParams(location.search).get("code");
+    if (code) {
+      $("code").value = code;
+      $("join").requestSubmit();
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: olly
+spec:
+  entryPoints: [web]
+  routes:
+    # Live connections. A plain Ingress can't tell GraphQL subscriptions from queries.
+    - kind: Rule
+      match: >-
+        PathPrefix(`/ws/`)
+        || PathRegexp(`^/api/v[0-9]+/interactions/[^/]+/tally/stream$`)
+        || (Path(`/graphql`) && HeaderRegexp(`Upgrade`, `(?i)^websocket$`))
+      priority: 2
+      middlewares:
+        - name: olly-connections
+      services:
+        - { name: olly-gateway, port: http }
+    - kind: Rule
+      match: PathPrefix(`/`)
+      priority: 1
+      services:
+        - { name: olly-api, port: http }
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: olly-https
+spec:
+  entryPoints: [websecure]
+  tls: {}
+  routes:
+    # Live connections. A plain Ingress can't tell GraphQL subscriptions from queries.
+    - kind: Rule
+      match: >-
+        PathPrefix(`/ws/`)
+        || PathRegexp(`^/api/v[0-9]+/interactions/[^/]+/tally/stream$`)
+        || (Path(`/graphql`) && HeaderRegexp(`Upgrade`, `(?i)^websocket$`))
+      priority: 2
+      middlewares:
+        - name: olly-connections
+        - name: olly-https
+      services:
+        - { name: olly-gateway, port: http }
+    - kind: Rule
+      match: PathPrefix(`/`)
+      priority: 1
+      services:
+        - { name: olly-api, port: http }
+---
+# Olly limits how fast an address opens connections, but not how many it keeps open.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: olly-connections
+spec:
+  inFlightReq:
+    amount: 2048
+    sourceCriterion:
+      ipStrategy: {}
+---
+# Traefik says wss for a WebSocket over HTTPS, which Olly doesn't know, so it would refuse its own
+# pages as a foreign origin.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: olly-https
+spec:
+  headers:
+    customRequestHeaders:
+      X-Forwarded-Proto: https

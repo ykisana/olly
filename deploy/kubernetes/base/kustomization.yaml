@@ -1,0 +1,31 @@
+# An Olly cluster without what it depends on: PostgreSQL, Valkey or Redis 7+, and Kafka. See
+# README.md for what to add.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - api.yaml
+  - gateway.yaml
+  - core.yaml
+
+patches:
+  - path: node.yaml
+    target: { kind: Deployment }
+
+labels:
+  - pairs: { app.kubernetes.io/name: olly }
+    includeSelectors: true
+
+configMapGenerator:
+  - name: olly
+    literals:
+      - MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_ADDITIONALPATH=server:/actuator/health/readiness
+      - MANAGEMENT_SERVER_PORT=8081
+      - OLLY_MODE=cluster
+      - OLLY_PUBSUB_TYPE=redis
+      - OLLY_PUBSUB_REDIS_URI=redis://valkey:6379
+      - OLLY_EVENTLOG_TYPE=kafka
+      - OLLY_EVENTLOG_KAFKA_BOOTSTRAPSERVERS=kafka:9092
+      - OLLY_EVENTLOG_KAFKA_REPLICATIONFACTOR=3
+      - SERVER_REQUEST_HEADER_FORWARDED_STRATEGY=web-server
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/olly

@@ -1,0 +1,46 @@
+name: Kubernetes
+on:
+  push: { branches: [main] }
+  pull_request:
+    paths: [.github/workflows/kubernetes.yml, deploy/kubernetes/**, Dockerfile]
+  schedule: [{ cron: "53 4 * * *" }]
+  workflow_dispatch:
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/typescript/package-lock.json
+      - run: docker build -t olly .
+      - name: Install k3d
+        run: |
+          curl -sSfLo k3d https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64
+          echo "$K3D_SHA256  k3d" | sha256sum --check
+          sudo install k3d /usr/local/bin
+        env:
+          K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+      - name: Start a cluster
+        run: |
+          k3d cluster create olly --port 127.0.0.1:8080:80@loadbalancer
+          k3d image import olly --cluster olly
+          for crd in ingressroutes.traefik.io middlewares.traefik.io; do
+            kubectl wait --for=create --timeout=5m "crd/$crd"
+            kubectl wait --for=condition=Established "crd/$crd"
+          done
+          kubectl apply -k deploy/kubernetes/try
+          kubectl -n olly rollout status deployment -l app.kubernetes.io/name=olly --timeout=10m
+      - run: deploy/smoke-test.sh
+      - run: npm ci && npm test
+        working-directory: clients/typescript
+      - name: Replace every pod while people vote, watch and play
+        run: node deploy/kubernetes/rollout-test.mjs
+      - name: Show logs
+        if: failure()
+        run: |
+          kubectl -n olly get pods,events
+          kubectl -n olly logs -l app.kubernetes.io/name=olly --tail=-1 --prefix --timestamps

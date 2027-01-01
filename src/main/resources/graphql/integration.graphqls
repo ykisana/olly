@@ -1,0 +1,90 @@
+extend type Query {
+  "Lists webhooks belonging to the current tenant, oldest first."
+  webhooks(after: String, "From 1 to 100; 50 if left out." limit: Int): WebhookPage!
+  "One webhook in the current tenant, or null if not found."
+  webhook(id: ID!): Webhook
+  "Lists the deliveries of a webhook in the current tenant, newest first."
+  webhookDeliveries(
+    webhookId: ID!
+    after: String
+    "From 1 to 100; 50 if left out."
+    limit: Int
+  ): WebhookDeliveryPage!
+}
+
+extend type Mutation {
+  "Registers a tenant webhook and returns its HMAC signing secret once."
+  createWebhook(input: CreateWebhookInput!): CreatedWebhook!
+  "Updates mutable settings on an existing tenant webhook."
+  updateWebhook(id: ID!, input: UpdateWebhookInput!): Webhook!
+  "Deletes a tenant webhook and its delivery history."
+  deleteWebhook(id: ID!): Boolean!
+}
+
+input CreateWebhookInput {
+  url: String!
+  description: String
+  eventTypes: [String!]!
+}
+
+input UpdateWebhookInput {
+  url: String
+  description: String
+  eventTypes: [String!]
+  enabled: Boolean
+}
+
+type WebhookPage {
+  items: [Webhook!]!
+  "Pass it as `after` for the next page; null on the last one."
+  nextCursor: String
+}
+
+type Webhook {
+  id: ID!
+  url: String!
+  description: String!
+  eventTypes: [String!]!
+  enabled: Boolean!
+  consecutiveFailures: Int!
+  circuitOpenUntil: String
+  "ISO-8601 instant in UTC."
+  createdAt: String!
+  updatedAt: String!
+}
+
+type CreatedWebhook {
+  id: ID!
+  url: String!
+  description: String!
+  eventTypes: [String!]!
+  enabled: Boolean!
+  consecutiveFailures: Int!
+  circuitOpenUntil: String
+  createdAt: String!
+  updatedAt: String!
+  signingSecret: String!
+}
+
+type WebhookDeliveryPage {
+  items: [WebhookDelivery!]!
+  "Pass it as `after` for the next page; null on the last one."
+  nextCursor: String
+}
+
+type WebhookDelivery {
+  id: ID!
+  webhookId: ID!
+  eventId: String!
+  eventType: String!
+  "PENDING until it's delivered or given up, also while it's being sent."
+  state: String!
+  attempts: Int!
+  "When a pending delivery is sent next, or sent again if the instance sending it now stops."
+  nextAttemptAt: String!
+  lastStatusCode: Int
+  lastError: String
+  deliveredAt: String
+  createdAt: String!
+  updatedAt: String!
+}

@@ -1,0 +1,14 @@
+# Lets one computer send the whole load. See README.md.
+services:
+  api: &unlimited
+    environment:
+      OLLY_LIMITS_PERIP: 1000000
+  gateway: *unlimited
+  proxy:
+    command:
+      - sh
+      - -c
+      - |
+        sed 's/limit_conn address .*;/limit_conn address 65535;/
+             s/worker_connections .*;/worker_connections 65535;/' /etc/nginx/nginx.conf > /tmp/nginx.conf
+        exec nginx -c /tmp/nginx.conf -g 'daemon off;'

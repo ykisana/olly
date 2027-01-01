@@ -1,0 +1,13 @@
+# Lets Traefik see the address of each client, if nothing in front of the cluster hides it. Otherwise
+# everyone shares the limits of one address. It changes Traefik for everything in the cluster, so it
+# isn't part of the kustomization: merge it with the settings you have.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

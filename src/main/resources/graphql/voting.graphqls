@@ -1,0 +1,56 @@
+extend type Mutation {
+  "Records a vote. Sending the same voteId again while the interaction is open has no further effect."
+  castVote(input: CastVoteInput!): CastVotePayload!
+}
+
+input CastVoteInput {
+  interactionId: ID!
+  "UUID made by the client; reuse it when retrying."
+  voteId: ID!
+  "Until sign-in exists, a UUID the client keeps between visits."
+  participantId: ID!
+  "One of the interaction's choices, such as a poll option's id."
+  choice: String!
+}
+
+type CastVotePayload {
+  voteId: ID!
+}
+
+extend type Query {
+  "The newest live tally, or null if the interaction doesn't exist or hasn't been opened."
+  tally(interactionId: ID!): Tally
+  "The final result, or null if the interaction doesn't exist or its result isn't final yet. An error if votes were lost, so there will be no result."
+  result(interactionId: ID!): InteractionResult
+  "Top participants by score in a session, highest first."
+  leaderboard(sessionId: ID!, limit: Int): [LeaderboardEntry!]!
+}
+
+type LeaderboardEntry {
+  participantId: ID!
+  score: Int!
+  rank: Int!
+}
+
+type Tally {
+  interactionId: ID!
+  "Increases with every snapshot; keep the snapshot with the highest seq."
+  seq: Int!
+  "Votes per choice id, such as {\"1\": 4, \"2\": 7}. Each participant's latest vote counts once."
+  counts: JSON!
+}
+
+"A closed interaction's final result, counting only votes received by the time it closed."
+type InteractionResult {
+  interactionId: ID!
+  "Votes per choice id, including choices nobody picked."
+  counts: JSON!
+  "Winning choice ids in ascending order: several on a tie, none if nobody voted."
+  winners: [String!]!
+  finalizedAt: String!
+}
+
+type Subscription {
+  "The newest tally right away if there is one, then each newer one. A slow client skips to the newest."
+  tallyUpdated(interactionId: ID!): Tally!
+}

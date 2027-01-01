@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: olly
+  # Standalone data lives in a file under the working directory. H2 is for evaluation;
+  # point spring.datasource.* at PostgreSQL for real use. It would close itself when the process is
+  # told to stop, before the last requests are done, so Olly closes it.
+  datasource:
+    url: jdbc:h2:file:./data/olly;DB_CLOSE_ON_EXIT=FALSE
+    hikari:
+      connection-timeout: 5000 # milliseconds; then requests get a 503
+  flyway:
+    connect-retries: 5
+  graphql:
+    websocket:
+      connection-init-timeout: 10s
+      keep-alive: 15s
+  mvc:
+    # Would read forms of any size into memory before anything is checked. Olly has no forms.
+    formcontent:
+      filter:
+        enabled: false
+    problemdetails:
+      enabled: true
+  servlet:
+    multipart:
+      enabled: false
+  # Events an instance left unfinished count as failed after this long, and are then retried.
+  modulith:
+    events:
+      # Flyway creates the table. Without its lock, nodes that start together can fail.
+      jdbc:
+        schema-initialization:
+          enabled: false
+      completion-mode: delete
+      staleness:
+        published: 30s
+        processing: 30s
+        resubmitted: 30s
+        check-interval: 10s
+  threads:
+    virtual:
+      enabled: true
+
+springdoc:
+  default-produces-media-type: application/json
+  model-converters:
+    java-nullable-property-customizer:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, metrics, prometheus
+  # They would add spans to every trace, and traces of their own many times a second.
+  observations:
+    enable:
+      spring.security: false
+      tasks.scheduled: false
+  # Prometheus scrapes metrics. Traces are only sent once an endpoint is set.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+# Olly settings (olly.*) default to a single standalone instance.
+# See README "Configuration" for every setting and its environment variable.

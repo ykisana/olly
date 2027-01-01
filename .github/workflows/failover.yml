@@ -1,0 +1,22 @@
+name: Failover
+on:
+  push: { branches: [main] }
+  schedule: [{ cron: "23 4 * * *" }]
+  workflow_dispatch:
+jobs:
+  failover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      - run: docker build -t olly .
+      - run: docker compose -f deploy/cluster/compose.yaml up --detach --no-build --wait --wait-timeout 300
+      - run: ./gradlew clusterTest
+      - name: Show logs
+        if: failure()
+        run: docker compose -f deploy/cluster/compose.yaml logs --timestamps

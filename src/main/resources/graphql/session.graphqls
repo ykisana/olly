@@ -1,0 +1,85 @@
+type Query {
+  session(id: ID!): Session
+  sessionByJoinCode(code: String!): Session
+  sessionKinds: [SessionKindInfo!]!
+  interaction(id: ID!): Interaction
+  interactionKinds: [InteractionKindInfo!]!
+}
+
+type Mutation {
+  createSession(input: CreateSessionInput!): Session!
+  createInteraction(input: CreateInteractionInput!): Interaction!
+  openInteraction(id: ID!): Interaction!
+  closeInteraction(id: ID!): Interaction!
+}
+
+input CreateSessionInput {
+  "A kind from sessionKinds, such as poll."
+  kind: String!
+}
+
+input CreateInteractionInput {
+  sessionId: ID!
+  "A kind from interactionKinds, such as poll."
+  kind: String!
+  "Settings for the kind, such as a poll's question and options."
+  definition: JSON!
+}
+
+type Session {
+  id: ID!
+  joinCode: String!
+  "Open set: clients must handle kinds they don't recognise."
+  kind: String!
+  state: SessionState!
+  "ISO-8601 instant in UTC."
+  createdAt: String!
+  "Oldest first."
+  interactions(after: String, "From 1 to 100; 50 if left out." limit: Int): InteractionPage!
+  "The interaction that was opened last, open or closed, or null before the first."
+  latestInteraction: Interaction
+}
+
+enum SessionState {
+  OPEN
+  CLOSED
+}
+
+type SessionKindInfo {
+  id: String!
+  displayName: String!
+}
+
+type InteractionPage {
+  items: [Interaction!]!
+  "Pass it as `after` for the next page; null on the last one."
+  nextCursor: String
+}
+
+type Interaction {
+  id: ID!
+  sessionId: ID!
+  "Open set: clients must handle kinds they don't recognise."
+  kind: String!
+  state: InteractionState!
+  """
+  Settings in the form the kind stores them; a poll's options have ids that votes use.
+  Participants get an empty object until the interaction opens.
+  """
+  definition: JSON!
+  "ISO-8601 instant in UTC."
+  createdAt: String!
+  openedAt: String
+  closedAt: String
+}
+
+enum InteractionState {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+type InteractionKindInfo {
+  id: String!
+  displayName: String!
+}

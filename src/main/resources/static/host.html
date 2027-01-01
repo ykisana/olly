@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Olly host</title>
+  <link rel="stylesheet" href="olly.css">
+</head>
+<body>
+  <nav class="nav">
+    <strong>Polls &amp; Quizzes</strong>
+    <a href="room-host.html">Prompt room</a>
+  </nav>
+  <h1>Olly host</h1>
+
+  <section id="start">
+    <p>Start a poll or quiz session, then ask your audience to join on their phones.</p>
+    <div class="row">
+      <button id="start-session">Start a poll session</button>
+      <button id="start-quiz" class="secondary">Start a quiz session</button>
+    </div>
+  </section>
+
+  <section id="session" hidden>
+    <div class="join-panel">
+      <div>
+        <p>Join at <a id="join-link"></a> with code</p>
+        <p class="join-code" id="join-code"></p>
+      </div>
+      <div class="qr-box" id="qr"></div>
+    </div>
+    <p class="status" id="localhost-hint" hidden>Phones can't reach localhost: open this page by your computer's network address instead.</p>
+  </section>
+
+  <form id="poll-form" hidden>
+    <h2 id="form-heading">New poll</h2>
+    <label for="question">Question</label>
+    <input id="question" required maxlength="500">
+    <label for="options">Options, one per line (2 to 20)</label>
+    <textarea id="options" rows="4" required></textarea>
+    <div id="correct-row" hidden>
+      <label for="correct-option">Correct option number (1 for first line, 2 for second, …)</label>
+      <input id="correct-option" type="number" min="1" max="20" value="1">
+    </div>
+    <div class="row"><button id="create-btn" type="submit">Create poll</button></div>
+  </form>
+
+  <section id="poll" hidden>
+    <p class="question" id="poll-question"></p>
+    <div id="bars"></div>
+    <p id="total"></p>
+    <div class="row">
+      <button id="open">Open voting</button>
+      <button id="close" hidden>Close voting</button>
+      <button id="new-poll" class="secondary" hidden>New question</button>
+    </div>
+  </section>
+
+  <section id="leaderboard-section" hidden>
+    <h2>Leaderboard</h2>
+    <ol class="leaderboard" id="leaderboard"></ol>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+
+  <script type="module">
+    import { renderQrSvg } from "./qr.js";
+
+    const $ = (id) => document.getElementById(id);
+    let session;
+    let poll;
+    let stream;
+
+    function show(message, isError = false) {
+      $("status").textContent = message;
+      $("status").classList.toggle("error", isError);
+    }
+
+    async function api(method, path, body) {
+      const response = await fetch("/api/v1" + path, {
+        method,
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        const error = new Error(data?.detail ?? data?.title ?? response.statusText);
+        error.status = response.status;
+        throw error;
+      }
+      return response.json();
+    }
+
+    async function run(action) {
+      show("");
+      try {
+        await action();
+      } catch (error) {
+        show(error.message, true);
+      }
+    }
+
+    /** Runs the action once, however often somebody clicks meanwhile. */
+    async function once(section, action) {
+      section.inert = true;
+      try {
+        return await action();
+      } finally {
+        section.inert = false;
+      }
+    }
+
+    async function startSession(kind) {
+      session = await once($("start"), () => api("POST", "/sessions", { kind }));
+      const link = new URL("play.html?code=" + session.joinCode, location.href).href;
+      $("join-link").href = link;
+      $("join-link").textContent = new URL("play.html", location.href).href;
+      $("join-code").textContent = session.joinCode;
+      $("qr").replaceChildren(renderQrSvg(link, 160));
+      $("localhost-hint").hidden = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+      const isQuiz = kind === "quiz";
+      $("form-heading").textContent = isQuiz ? "New quiz question" : "New poll";
+      $("create-btn").textContent = isQuiz ? "Create quiz question" : "Create poll";
+      $("correct-row").hidden = !isQuiz;
+      $("start").hidden = true;
+      $("session").hidden = false;
+      $("poll-form").hidden = false;
+    }
+
+    $("start-session").onclick = () => run(() => startSession("poll"));
+    $("start-quiz").onclick = () => run(() => startSession("quiz"));
+
+    $("poll-form").onsubmit = (event) => {
+      event.preventDefault();
+      run(async () => {
+        const isQuiz = session.kind === "quiz";
+        const lines = $("options").value.trimEnd().split("\n").map((o) => o.trim());
+        // Without a blank line, the correct option would have another number.
+        const options = isQuiz ? lines : lines.filter(Boolean);
+        const definition = { question: $("question").value.trim(), options };
+        if (isQuiz) {
+          definition.correctOption = String($("correct-option").value).trim();
+        }
+        poll = await once($("poll-form"), () =>
+          api("POST", `/sessions/${session.id}/interactions`, { kind: session.kind, definition }));
+        unfollow();
+        $("poll-form").hidden = true;
+        $("poll").hidden = false;
+        $("poll-question").textContent = poll.definition.question;
+        $("open").hidden = false;
+        $("close").hidden = true;
+        $("new-poll").hidden = true;
+        drawBars(Object.fromEntries(poll.definition.options.map((o) => [o.id, 0])), []);
+      });
+    };
+
+    $("open").onclick = () => run(async () => {
+      await change("open", "OPEN");
+      $("open").hidden = true;
+      $("close").hidden = false;
+      follow(poll.id);
+    });
+
+    $("close").onclick = () => run(async () => {
+      await change("close", "CLOSED");
+      $("close").hidden = true;
+      $("new-poll").hidden = false;
+      show("Voting closed. Counting the final result…");
+      const closed = poll;
+      const result = await awaitResult(closed).finally(() => poll === closed && unfollow());
+      if (poll !== closed) return;
+      drawBars(result.counts, result.winners);
+      show(winnerText(result.winners));
+      if (session.kind === "quiz") {
+        await refreshLeaderboard();
+      }
+    });
+
+    /** Opens or closes the poll. That may have worked before, but its answer got lost. */
+    async function change(action, state) {
+      await once($("poll"), async () => {
+        try {
+          await api("POST", `/interactions/${poll.id}/${action}`);
+        } catch (error) {
+          const current = await api("GET", `/interactions/${poll.id}`);
+          if (current.state !== state) throw error;
+        }
+      });
+    }
+
+    async function refreshLeaderboard() {
+      const board = await api("GET", `/sessions/${session.id}/leaderboard`);
+      $("leaderboard-section").hidden = board.length === 0;
+      $("leaderboard").replaceChildren(...board.map((entry) => {
+        const li = document.createElement("li");
+        const left = document.createElement("span");
+        left.textContent = `#${entry.rank} ${entry.participantId.slice(0, 8)}`;
+        const right = document.createElement("strong");
+        right.textContent = `${entry.score} pts`;
+        li.append(left, right);
+        return li;
+      }));
+    }
+
+    $("new-poll").onclick = () => {
+      $("poll").hidden = true;
+      $("poll-form").reset();
+      $("poll-form").hidden = false;
+      show("");
+    };
+
+    /** Draws bars from each snapshot, keeping only the newest one. */
+    function follow(id) {
+      unfollow();
+      let newest = 0;
+      const source = new EventSource(`/api/v1/interactions/${id}/tally/stream`);
+      stream = source;
+      source.onmessage = (event) => {
+        const snapshot = JSON.parse(event.data);
+        if (snapshot.seq > newest) {
+          newest = snapshot.seq;
+          drawBars(snapshot.counts, []);
+        }
+      };
+      source.onerror = () => {
+        // It doesn't try again after an answer like 503, which a proxy gives while Olly restarts.
+        if (source.readyState === EventSource.CLOSED) {
+          setTimeout(() => stream === source && follow(id), 2000);
+        }
+      };
+    }
+
+    function unfollow() {
+      stream?.close();
+      stream = undefined;
+    }
+
+    /**
+     * The result is final a moment after closing, once late votes have arrived. Stops waiting when
+     * the next poll is there.
+     */
+    async function awaitResult(closed) {
+      while (poll === closed) {
+        try {
+          return await api("GET", `/interactions/${closed.id}/result`);
+        } catch (error) {
+          if ([400, 401, 403, 410].includes(error.status)) throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+
+    function drawBars(counts, winners) {
+      const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+      $("bars").replaceChildren(...poll.definition.options.map((option) => {
+        const count = counts[option.id] ?? 0;
+        const bar = document.createElement("div");
+        bar.className = "bar" + (winners.includes(option.id) ? " winner" : "");
+        const label = document.createElement("div");
+        label.className = "bar-label";
+        const name = document.createElement("span");
+        name.textContent = option.label;
+        const value = document.createElement("span");
+        value.textContent = count;
+        label.append(name, value);
+        const track = document.createElement("div");
+        track.className = "bar-track";
+        const fill = document.createElement("div");
+        fill.className = "bar-fill";
+        fill.style.width = total ? (100 * count / total) + "%" : "0";
+        track.append(fill);
+        bar.append(label, track);
+        return bar;
+      }));
+      $("total").textContent = total === 1 ? "1 vote" : `${total} votes`;
+    }
+
+    function winnerText(winners) {
+      const labels = poll.definition.options
+        .filter((option) => winners.includes(option.id))
+        .map((option) => option.label);
+      if (labels.length === 0) return "Voting closed. Nobody voted.";
+      if (labels.length === 1) return `Voting closed. ${labels[0]} wins.`;
+      return `Voting closed. Tie between ${labels.join(" and ")}.`;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+name: Contracts
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Get the contracts of the branch this goes into
+        run: |
+          mkdir base
+          git archive HEAD^1 docs/contracts src/main/resources/graphql | tar --extract --directory base
+      - name: See if the title announces a breaking change, such as "feat!:"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^[a-z]+(\([^)]+\))?!:'
+          if [[ "$TITLE" =~ $pattern ]]; then echo "ALLOW_BREAKING=true" >> "$GITHUB_ENV"; fi
+      - name: Compare the REST API
+        run: |
+          fail_on=(--fail-on ERR)
+          if [[ -n "$ALLOW_BREAKING" ]]; then fail_on=(); fi
+          docker run --rm --volume "$PWD:/olly:ro" tufin/oasdiff:v1.46.0 breaking "${fail_on[@]}" \
+            /olly/base/docs/contracts/openapi.json /olly/docs/contracts/openapi.json
+      - uses: actions/setup-java@v6
+        if: ${{ !cancelled() }}
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+        if: ${{ !cancelled() }}
+      - name: Compare the GraphQL API
+        if: ${{ !cancelled() }}
+        env:
+          BASE_GRAPHQL_SCHEMA: base/src/main/resources/graphql
+        run: ./gradlew test --tests '*GraphQlCompatibilityTests'

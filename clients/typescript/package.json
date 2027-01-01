@@ -1,0 +1,35 @@
+{
+  "name": "@ykisana/olly-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Client for Olly, the open live interactions server",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ykisana/olly.git",
+    "directory": "clients/typescript"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": "./dist/index.js",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "openapi-ts && tsc",
+    "test": "npm run build && node --test --test-force-exit 'test/*.test.ts'"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@types/node": "^24.19.5",
+    "typescript": "^6.0.0"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1",
+    "js-yaml": "^4.3.3",
+    "semver": "^7.8.6"
+  }
+}

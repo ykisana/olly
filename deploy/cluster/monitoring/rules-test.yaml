@@ -1,0 +1,116 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+
+tests:
+  - name: Objectives missed a little stay quiet, and those missed a lot raise an alert
+    interval: 1m
+    input_series:
+      # 1% of requests fail, 10 times more than allowed.
+      - series: http_server_requests_seconds_count{uri="/votes", outcome="SUCCESS"}
+        values: 0+990x90
+      - series: http_server_requests_seconds_count{uri="/votes", outcome="SERVER_ERROR"}
+        values: 0+10x90
+      # Failing health checks aren't failing requests.
+      - series: http_server_requests_seconds_count{uri="/actuator/health", outcome="SERVER_ERROR"}
+        values: 0+500x90
+      # 2% of valid votes aren't stored, 20 times more than allowed.
+      - series: olly_votes_accepted_total
+        values: 0+980x90
+      - series: olly_votes_rejected_total{reason="unavailable"}
+        values: 0+10x90
+      - series: olly_votes_rejected_total{reason="failed"}
+        values: 0+5x90
+      - series: olly_votes_rejected_total{reason="not_confirmed"}
+        values: 0+5x90
+      - series: olly_votes_rejected_total{reason="not_open"}
+        values: 0+900x90
+      # 20% of votes take too long, 20 times more than allowed.
+      - series: olly_votes_accept_duration_seconds_bucket{le="0.25"}
+        values: 0+800x90
+      - series: olly_votes_accept_duration_seconds_count
+        values: 0+1000x90
+      # 1% of live counts are late, as many as allowed.
+      - series: olly_tally_delay_seconds_bucket{le="1.0"}
+        values: 0+990x90
+      - series: olly_tally_delay_seconds_count
+        values: 0+1000x90
+    promql_expr_test:
+      - expr: round(olly:burn_rate:5m, 0.01)
+        eval_time: 90m
+        exp_samples:
+          - { labels: '{objective="requests"}', value: 10 }
+          - { labels: '{objective="votes stored"}', value: 20 }
+          - { labels: '{objective="vote time"}', value: 20 }
+          - { labels: '{objective="live count delay"}', value: 1 }
+    alert_rule_test:
+      - alertname: OllyErrorBudgetBurning
+        eval_time: 90m
+        exp_alerts:
+          - exp_labels: { objective: votes stored, severity: critical }
+            exp_annotations:
+              summary: Olly misses its objective for votes stored, 20 times more often than allowed.
+          - exp_labels: { objective: vote time, severity: critical }
+            exp_annotations:
+              summary: Olly misses its objective for vote time, 20 times more often than allowed.
+
+  - name: The alert ends soon after the failures do
+    interval: 1m
+    input_series:
+      - series: olly_votes_accepted_total
+        values: 0+500x100
+      - series: olly_votes_rejected_total{reason="unavailable"}
+        values: 0+500x60 30000x40
+    alert_rule_test:
+      - alertname: OllyErrorBudgetBurning
+        eval_time: 60m
+        exp_alerts:
+          - exp_labels: { objective: votes stored, severity: critical }
+            exp_annotations:
+              summary: Olly misses its objective for votes stored, 500 times more often than allowed.
+      - { alertname: OllyErrorBudgetBurning, eval_time: 67m, exp_alerts: [] }
+
+  - name: A role is down when none of its nodes answer or exist
+    interval: 1m
+    input_series:
+      - series: up{job="olly", role="api", instance="a"}
+        values: 0x10
+      - series: up{job="olly", role="api", instance="b"}
+        values: 1x10
+      - series: up{job="olly", role="gateway", instance="c"}
+        values: 0x10
+    alert_rule_test:
+      - alertname: OllyRoleDown
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { role: gateway, severity: critical }
+            exp_annotations: { summary: No gateway node answers. }
+          - exp_labels: { role: core, severity: critical }
+            exp_annotations: { summary: No core node answers. }
+
+  - name: Live counts are stalled when votes come in and no counts go out
+    interval: 1m
+    input_series:
+      - series: olly_votes_accepted_total
+        values: 0x10 0+100x20
+      # Opening and closing interactions still publishes counts.
+      - series: olly_tally_snapshots_total
+        values: 0+2x30
+      - series: olly_tally_delay_seconds_count
+        values: 7x30
+    alert_rule_test:
+      - { alertname: OllyLiveCountsStalled, eval_time: 10m, exp_alerts: [] }
+      - alertname: OllyLiveCountsStalled
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Votes are accepted, but no live counts were published in the last 5 minutes." }
+
+  - name: Live counts aren't stalled while they go out
+    interval: 1m
+    input_series:
+      - series: olly_votes_accepted_total
+        values: 0+100x30
+      - series: olly_tally_delay_seconds_count
+        values: 0+1x30
+    alert_rule_test:
+      - { alertname: OllyLiveCountsStalled, eval_time: 20m, exp_alerts: [] }

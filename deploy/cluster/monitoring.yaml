@@ -1,0 +1,23 @@
+# Adds Grafana with an Olly dashboard to the cluster, at http://localhost:3000 by default.
+# Use it with compose.yaml. Its data is gone once it's removed, and anyone who reaches it is an admin.
+x-traces: &traces
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://monitoring:4318/v1/traces
+
+services:
+  api:
+    environment: { <<: *traces, SPRING_APPLICATION_NAME: olly-api }
+  gateway:
+    environment: { <<: *traces, SPRING_APPLICATION_NAME: olly-gateway }
+  core:
+    environment: { <<: *traces, SPRING_APPLICATION_NAME: olly-core }
+
+  monitoring:
+    image: grafana/otel-lgtm:0.44.0
+    restart: unless-stopped
+    mem_limit: 1536m
+    ports: ["127.0.0.1:${OLLY_GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - ./monitoring/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./monitoring/rules.yaml:/otel-lgtm/rules.yaml:ro
+      - ./monitoring/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/olly.yaml:ro
+      - ./monitoring/dashboard.json:/otel-lgtm/olly/dashboard.json:ro

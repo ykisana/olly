@@ -1,0 +1,225 @@
+asyncapi: 3.0.0
+info:
+  title: Olly realtime
+  version: 0.2.0
+  description: >-
+    Live updates Olly exchanges with clients. Interaction tallies stream over SSE at
+    `GET /api/v1/{channel}/stream` and as GraphQL subscriptions at `/graphql`, over a
+    WebSocket with the subprotocol `graphql-transport-ws`.
+    Interactive rooms use a raw bidirectional JSON WebSocket at `/ws/rooms/{roomId}`.
+    Idle connections get a keep-alive every 15 seconds: a comment on SSE, a `ping` message
+    on `/graphql` and a WebSocket ping frame on rooms.
+channels:
+  interactionTally:
+    address: interactions/{interactionId}/tally
+    parameters:
+      interactionId:
+        description: Interaction id (UUID).
+    description: Also the `tallyUpdated(interactionId)` GraphQL subscription.
+    messages:
+      tallySnapshot:
+        $ref: '#/components/messages/TallySnapshot'
+  roomSession:
+    address: ws/rooms/{roomId}
+    parameters:
+      roomId:
+        description: Room id (UUID).
+    description: >-
+      Raw WebSocket for one room. Clients must send `hello` as the first frame (never pass tokens
+      or tickets in the query string) and receive viewer-specific snapshots. When anonymous access
+      is disabled, `hello` must carry a short-lived single-use `ticket` minted via
+      `POST /api/v1/auth/ws-ticket`. A connection without a `hello` after 10 seconds is closed with
+      4401, and one that sends too many messages (by default more than 5 a second, after 20 at once)
+      with 1008.
+    messages:
+      hello:
+        $ref: '#/components/messages/RoomHello'
+      input:
+        $ref: '#/components/messages/RoomInput'
+      ping:
+        $ref: '#/components/messages/RoomPing'
+      welcome:
+        $ref: '#/components/messages/RoomWelcome'
+      view:
+        $ref: '#/components/messages/RoomView'
+      ack:
+        $ref: '#/components/messages/RoomAck'
+      pong:
+        $ref: '#/components/messages/RoomPong'
+      error:
+        $ref: '#/components/messages/RoomError'
+      reconnect:
+        $ref: '#/components/messages/RoomReconnect'
+operations:
+  sendInteractionTally:
+    action: send
+    channel:
+      $ref: '#/channels/interactionTally'
+  receiveRoomClientFrame:
+    action: receive
+    channel:
+      $ref: '#/channels/roomSession'
+    messages:
+      - $ref: '#/channels/roomSession/messages/hello'
+      - $ref: '#/channels/roomSession/messages/input'
+      - $ref: '#/channels/roomSession/messages/ping'
+  sendRoomServerFrame:
+    action: send
+    channel:
+      $ref: '#/channels/roomSession'
+    messages:
+      - $ref: '#/channels/roomSession/messages/welcome'
+      - $ref: '#/channels/roomSession/messages/view'
+      - $ref: '#/channels/roomSession/messages/ack'
+      - $ref: '#/channels/roomSession/messages/pong'
+      - $ref: '#/channels/roomSession/messages/error'
+      - $ref: '#/channels/roomSession/messages/reconnect'
+components:
+  messages:
+    TallySnapshot:
+      payload:
+        type: object
+        required: [interactionId, seq, counts]
+        properties:
+          interactionId:
+            type: string
+            format: uuid
+          seq:
+            type: integer
+            format: int64
+            description: >-
+              Increases with every snapshot. Clients drop any snapshot older than the one they have.
+              After an interaction closes, the last snapshot has the counts of its result and the
+              number 2147483647. If votes were lost, that one never comes, and
+              `GET /api/v1/interactions/{interactionId}/result` answers 410.
+          counts:
+            type: object
+            description: Votes per choice id. Each participant's latest vote counts once.
+            additionalProperties:
+              type: integer
+              format: int64
+    RoomHello:
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type:
+            const: hello
+          token:
+            type: string
+            description: >-
+              Host token or participant resume token. Optional when `ticket` already carries the
+              room token.
+          ticket:
+            type: string
+            description: >-
+              Short-lived single-use ticket minted via `POST /api/v1/auth/ws-ticket`. Required when
+              anonymous access is disabled and for multi-tenant rooms.
+    RoomInput:
+      payload:
+        type: object
+        required: [type, inputId, kind]
+        properties:
+          type:
+            const: input
+          inputId:
+            type: string
+            format: uuid
+            description: Client-generated UUID reused when retrying.
+          kind:
+            type: string
+            description: Game-defined input kind.
+          payload:
+            type: object
+            description: >-
+              Game-defined JSON payload. An answer in the prompt game (`submit`) can say which
+              `round` it's for, so that one that comes late doesn't count for the next round.
+    RoomPing:
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type:
+            const: ping
+    RoomWelcome:
+      payload:
+        type: object
+        required: [type, roomId, role]
+        properties:
+          type:
+            const: welcome
+          roomId:
+            type: string
+            format: uuid
+          role:
+            type: string
+            enum: [HOST, PLAYER]
+          participantId:
+            type: string
+            format: uuid
+            description: Present when role is PLAYER.
+    RoomView:
+      payload:
+        type: object
+        required: [type, roomId, version, view]
+        properties:
+          type:
+            const: view
+          roomId:
+            type: string
+            format: uuid
+          version:
+            type: integer
+            format: int64
+            description: Monotonically increasing room transition version.
+          nextDeadline:
+            type: [string, 'null']
+            format: date-time
+          view:
+            type: object
+            description: Personalized game view for this viewer only.
+    RoomAck:
+      payload:
+        type: object
+        required: [type, inputId, version]
+        properties:
+          type:
+            const: ack
+          inputId:
+            type: string
+            format: uuid
+          version:
+            type: integer
+            format: int64
+    RoomPong:
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type:
+            const: pong
+    RoomError:
+      payload:
+        type: object
+        required: [type, code, message]
+        properties:
+          type:
+            const: error
+          inputId:
+            type: string
+            format: uuid
+          code:
+            type: string
+            enum: [BAD_REQUEST, CONFLICT, UNAVAILABLE, UNAUTHORIZED, NOT_FOUND, RATE_LIMITED]
+          message:
+            type: string
+    RoomReconnect:
+      payload:
+        type: object
+        required: [type, reason]
+        properties:
+          type:
+            const: reconnect
+          reason:
+            type: string
+            enum: [slow_consumer, server_shutdown]

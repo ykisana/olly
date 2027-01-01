@@ -1,0 +1,68 @@
+# Holds the live connections: streams of counts, GraphQL subscriptions and room WebSockets.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: olly-gateway
+spec:
+  # The autoscaler sets the number of replicas.
+  selector:
+    matchLabels: { app.kubernetes.io/component: gateway }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: gateway }
+    spec:
+      # Longer than the sleep, and then 30 seconds each for the drain and for the last requests.
+      terminationGracePeriodSeconds: 75
+      containers:
+        - name: olly
+          env:
+            - { name: OLLY_NODE_ROLES, value: gateway }
+            - { name: OLLY_GATEWAY_DRAIN, value: 10s }
+            # Gateways do little with the database, and many of them would use up its connections.
+            - { name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE, value: "5" }
+          # Enough for the 8192 connections that a gateway accepts.
+          resources:
+            requests: { cpu: 500m, memory: 2Gi }
+            limits: { memory: 2Gi }
+          lifecycle:
+            preStop: { sleep: { seconds: 5 } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: olly-gateway
+spec:
+  selector: { app.kubernetes.io/component: gateway }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: olly-gateway
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/component: gateway }
+---
+# Connections stay where they are when a gateway is added, so set minReplicas to what the expected
+# audience needs with one gateway gone, and raise it before a big event.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: olly-gateway
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: olly-gateway }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }
+  behavior:
+    # Everyone on a gateway that goes has to connect again.
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 60 }

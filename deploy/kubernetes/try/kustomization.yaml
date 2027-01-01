@@ -1,0 +1,41 @@
+# A whole cluster on one k3s node, with a single PostgreSQL, Valkey and Kafka. It's for trying Olly
+# out, not for production.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: olly
+
+resources:
+  - namespace.yaml
+  - dependencies.yaml
+  - ../k3s
+
+configMapGenerator:
+  - name: olly
+    behavior: merge
+    literals:
+      - OLLY_EVENTLOG_KAFKA_REPLICATIONFACTOR=1
+      # What fits in the memory that each node gets below.
+      - JAVA_TOOL_OPTIONS=-Xmx384m -XX:+ExitOnOutOfMemoryError
+      - SERVER_TOMCAT_MAXCONNECTIONS=1024
+
+secretGenerator:
+  - name: olly
+    literals:
+      - OLLY_AUTH_PARTICIPANTJWT_SECRET=only-for-trying-out-a-local-cluster
+      - SPRING_DATASOURCE_USERNAME=olly
+      - SPRING_DATASOURCE_PASSWORD=olly
+
+patches:
+  - target: { kind: Deployment, labelSelector: app.kubernetes.io/name=olly }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 200m, memory: 512Mi }
+          limits: { memory: 768Mi }
+  - target: { kind: HorizontalPodAutoscaler }
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3

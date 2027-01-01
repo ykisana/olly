@@ -1,0 +1,131 @@
+# A whole Olly cluster on one computer: 2 api, 3 gateway and 2 core nodes behind nginx, with
+# PostgreSQL, Valkey and 3 Kafka brokers. It's for trying cluster mode out, not for production.
+name: olly-cluster
+
+x-olly: &olly
+  image: ${OLLY_IMAGE:-olly}
+  build: ../..
+  restart: unless-stopped
+  mem_limit: 768m
+  environment: &olly-environment
+    JAVA_TOOL_OPTIONS: -Xmx384m -XX:+ExitOnOutOfMemoryError
+    OLLY_MODE: cluster
+    OLLY_PUBSUB_TYPE: redis
+    OLLY_PUBSUB_REDIS_URI: redis://valkey:6379
+    OLLY_EVENTLOG_TYPE: kafka
+    OLLY_EVENTLOG_KAFKA_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    OLLY_EVENTLOG_KAFKA_REPLICATIONFACTOR: 3
+    OLLY_AUTH_PARTICIPANTJWT_SECRET: ${OLLY_JWT_SECRET:-only-for-trying-out-a-local-cluster}
+    SERVER_REQUEST_HEADER_FORWARDED_STRATEGY: web-server
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/olly
+    SPRING_DATASOURCE_USERNAME: olly
+    SPRING_DATASOURCE_PASSWORD: olly
+  depends_on:
+    postgres: { condition: service_healthy }
+    valkey: { condition: service_healthy }
+    kafka-1: { condition: service_healthy }
+    kafka-2: { condition: service_healthy }
+    kafka-3: { condition: service_healthy }
+
+x-kafka: &kafka
+  image: apache/kafka:4.4.0
+  restart: unless-stopped
+  healthcheck:
+    test: /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+    start_period: 60s
+    start_interval: 2s
+    interval: 30s
+    timeout: 20s
+
+x-kafka-environment: &kafka-environment
+  CLUSTER_ID: b2xseS1jbHVzdGVyLTAwMQ
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_HEAP_OPTS: -Xmx512m
+
+services:
+  proxy:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    # Anyone who reaches this can host sessions, so only this computer can by default.
+    ports: ["${OLLY_ADDRESS:-127.0.0.1}:${OLLY_PORT:-8080}:80"]
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]
+    depends_on:
+      api: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+      core: { condition: service_healthy }
+
+  api:
+    <<: *olly
+    environment: { <<: *olly-environment, OLLY_NODE_ROLES: api }
+    deploy: { replicas: 2 }
+
+  gateway:
+    <<: *olly
+    environment: { <<: *olly-environment, OLLY_NODE_ROLES: gateway }
+    deploy: { replicas: 3 }
+
+  core:
+    <<: *olly
+    environment: { <<: *olly-environment, OLLY_NODE_ROLES: core }
+    deploy: { replicas: 2 }
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: olly
+      POSTGRES_PASSWORD: olly
+    volumes: ["postgres:/var/lib/postgresql"]
+    healthcheck:
+      test: pg_isready --username olly --host localhost
+      start_period: 30s
+      start_interval: 1s
+
+  valkey:
+    image: valkey/valkey:9-alpine
+    restart: unless-stopped
+    command: valkey-server --appendonly yes
+    volumes: ["valkey:/data"]
+    healthcheck:
+      test: valkey-cli ping
+      start_period: 30s
+      start_interval: 1s
+
+  kafka-1:
+    <<: *kafka
+    environment:
+      <<: *kafka-environment
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+    volumes: ["kafka-1:/var/lib/kafka/data"]
+  kafka-2:
+    <<: *kafka
+    environment:
+      <<: *kafka-environment
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+    volumes: ["kafka-2:/var/lib/kafka/data"]
+  kafka-3:
+    <<: *kafka
+    environment:
+      <<: *kafka-environment
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+    volumes: ["kafka-3:/var/lib/kafka/data"]
+
+volumes:
+  postgres:
+  valkey:
+  kafka-1:
+  kafka-2:
+  kafka-3:

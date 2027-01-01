@@ -1,0 +1,84 @@
+# An objective's burn rate is how many times faster than allowed its error budget is used up.
+# At 14.4 for an hour, 2% of the budget for 30 days is gone.
+groups:
+  - name: objectives
+    rules:
+      # 99.9% of HTTP requests are answered without a server error. GraphQL errors are mostly 200s.
+      - record: olly:burn_rate:5m
+        labels: { objective: requests }
+        expr: |-
+          (sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*", outcome="SERVER_ERROR"}[5m])) or vector(0))
+          / sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m]))
+          / 0.001
+      - record: olly:burn_rate:1h
+        labels: { objective: requests }
+        expr: |-
+          (sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*", outcome="SERVER_ERROR"}[1h])) or vector(0))
+          / sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[1h]))
+          / 0.001
+      # 99.9% of valid votes are stored in time.
+      - record: olly:burn_rate:5m
+        labels: { objective: votes stored }
+        expr: |-
+          sum(rate(olly_votes_rejected_total{reason=~"unavailable|failed|not_confirmed"}[5m]))
+          / (sum(rate(olly_votes_accepted_total[5m])) + sum(rate(olly_votes_rejected_total{reason=~"unavailable|failed|not_confirmed"}[5m])))
+          / 0.001
+      - record: olly:burn_rate:1h
+        labels: { objective: votes stored }
+        expr: |-
+          sum(rate(olly_votes_rejected_total{reason=~"unavailable|failed|not_confirmed"}[1h]))
+          / (sum(rate(olly_votes_accepted_total[1h])) + sum(rate(olly_votes_rejected_total{reason=~"unavailable|failed|not_confirmed"}[1h])))
+          / 0.001
+      # 99% of accepted votes are accepted within 250 ms.
+      - record: olly:burn_rate:5m
+        labels: { objective: vote time }
+        expr: |-
+          (1 - sum(rate(olly_votes_accept_duration_seconds_bucket{le="0.25"}[5m]))
+          / sum(rate(olly_votes_accept_duration_seconds_count[5m])))
+          / 0.01
+      - record: olly:burn_rate:1h
+        labels: { objective: vote time }
+        expr: |-
+          (1 - sum(rate(olly_votes_accept_duration_seconds_bucket{le="0.25"}[1h]))
+          / sum(rate(olly_votes_accept_duration_seconds_count[1h])))
+          / 0.01
+      # 99% of live counts are published within 1 s of the oldest vote they add.
+      - record: olly:burn_rate:5m
+        labels: { objective: live count delay }
+        expr: |-
+          (1 - sum(rate(olly_tally_delay_seconds_bucket{le="1.0"}[5m]))
+          / sum(rate(olly_tally_delay_seconds_count[5m])))
+          / 0.01
+      - record: olly:burn_rate:1h
+        labels: { objective: live count delay }
+        expr: |-
+          (1 - sum(rate(olly_tally_delay_seconds_bucket{le="1.0"}[1h]))
+          / sum(rate(olly_tally_delay_seconds_count[1h])))
+          / 0.01
+
+  - name: alerts
+    rules:
+      - alert: OllyErrorBudgetBurning
+        expr: olly:burn_rate:1h > 14.4 and olly:burn_rate:5m > 14.4
+        labels: { severity: critical }
+        annotations:
+          summary: 'Olly misses its objective for {{ $labels.objective }}, {{ $value | printf "%.0f" }} times more often than allowed.'
+
+      - alert: OllyRoleDown
+        expr: |-
+          max by (role) (up{job="olly"}) == 0
+          or absent(up{role="api"}) or absent(up{role="gateway"}) or absent(up{role="core"})
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "No {{ $labels.role }} node answers."
+
+      # Votes that change nothing publish no counts, so this can be a false alarm.
+      - alert: OllyLiveCountsStalled
+        expr: |-
+          sum(increase(olly_votes_accepted_total[5m])) > 0
+          unless sum(increase(olly_tally_delay_seconds_count[5m])) > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Votes are accepted, but no live counts were published in the last 5 minutes."

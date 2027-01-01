@@ -1,0 +1,31 @@
+# Counts votes, saves results, runs rooms and delivers webhooks. Don't autoscale it: whenever a node
+# comes or goes, votes and rooms wait while Kafka shares the partitions out again.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: olly-core
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/component: core }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: core }
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: olly
+          env:
+            - { name: OLLY_NODE_ROLES, value: core }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { memory: 1Gi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: olly-core
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/component: core }
