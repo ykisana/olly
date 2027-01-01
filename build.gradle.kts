@@ -35,7 +35,7 @@ dependencies {
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
     implementation("com.bucket4j:bucket4j_jdk17-core:8.24.0")
-    implementation("com.fasterxml.uuid:java-uuid-generator:5.2.0")
+    implementation("com.fasterxml.uuid:java-uuid-generator:5.2.1")
     implementation("com.github.ben-manes.caffeine:caffeine")
     implementation("com.graphql-java:graphql-java-extended-scalars:24.1")
     implementation("io.lettuce:lettuce-core")
