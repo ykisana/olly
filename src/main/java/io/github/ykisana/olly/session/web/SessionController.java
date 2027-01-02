@@ -9,6 +9,9 @@ import io.github.ykisana.olly.session.SessionNotFoundException;
 import io.github.ykisana.olly.session.SessionService;
 import io.github.ykisana.olly.session.SessionTypes;
 import io.github.ykisana.olly.session.UnknownSessionKindException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,11 +45,19 @@ class SessionController {
     this.types = types;
   }
 
+  @Operation(
+      description =
+          "Send an Idempotency-Key, a new UUID for each session, to repeat the request safely if its"
+              + " answer gets lost.")
   @PostMapping(path = "/sessions", version = "v1")
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<SessionResponse> createSession(
-      @Valid @RequestBody CreateSessionRequest request, UriComponentsBuilder uri) {
-    Session session = sessions.create(new SessionKind(request.kind()));
+      @Parameter(schema = @Schema(format = "uuid"))
+          @RequestHeader(name = "Idempotency-Key", required = false)
+          String idempotencyKey,
+      @Valid @RequestBody CreateSessionRequest request,
+      UriComponentsBuilder uri) {
+    Session session = sessions.create(new SessionKind(request.kind()), idempotencyKey);
     URI location = uri.path("/api/v1/sessions/{id}").buildAndExpand(session.getId()).toUri();
     return ResponseEntity.created(location).body(SessionResponse.from(session));
   }

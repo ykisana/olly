@@ -13,7 +13,7 @@ class InteractionTests {
 
   private static Interaction draft() {
     return Interaction.draft(
-        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), InteractionKind.POLL, "{}");
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, InteractionKind.POLL, "{}");
   }
 
   @Test

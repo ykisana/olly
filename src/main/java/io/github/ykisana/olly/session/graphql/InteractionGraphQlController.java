@@ -76,7 +76,10 @@ class InteractionGraphQlController {
   @PreAuthorize("hasRole('OPERATOR')")
   Interaction createInteraction(@Argument CreateInteractionInput input) {
     return interactions.create(
-        input.sessionId(), new InteractionKind(input.kind()), json.valueToTree(input.definition()));
+        input.sessionId(),
+        new InteractionKind(input.kind()),
+        json.valueToTree(input.definition()),
+        input.idempotencyKey());
   }
 
   @MutationMapping
@@ -125,7 +128,8 @@ class InteractionGraphQlController {
         .build();
   }
 
-  record CreateInteractionInput(UUID sessionId, String kind, Object definition) {}
+  record CreateInteractionInput(
+      UUID sessionId, String kind, Object definition, String idempotencyKey) {}
 
   record InteractionKindInfo(String id, String displayName) {}
 }

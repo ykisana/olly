@@ -15,6 +15,10 @@ public class Interaction {
   @Id private final UUID id;
   private final UUID tenantId;
   private final UUID sessionId;
+
+  /** The key that the request to create it had, if any. */
+  private final UUID idempotencyKey;
+
   private final InteractionKind kind;
 
   /** JSON in the form its kind's {@link InteractionType#validate} returned. */
@@ -32,6 +36,7 @@ public class Interaction {
       UUID id,
       UUID tenantId,
       UUID sessionId,
+      UUID idempotencyKey,
       InteractionKind kind,
       String definition,
       State state,
@@ -43,6 +48,7 @@ public class Interaction {
     this.id = id;
     this.tenantId = tenantId;
     this.sessionId = sessionId;
+    this.idempotencyKey = idempotencyKey;
     this.kind = kind;
     this.definition = definition;
     this.state = state;
@@ -54,9 +60,25 @@ public class Interaction {
   }
 
   static Interaction draft(
-      UUID id, UUID tenantId, UUID sessionId, InteractionKind kind, String definition) {
+      UUID id,
+      UUID tenantId,
+      UUID sessionId,
+      UUID idempotencyKey,
+      InteractionKind kind,
+      String definition) {
     return new Interaction(
-        id, tenantId, sessionId, kind, definition, State.DRAFT, null, null, null, null, null);
+        id,
+        tenantId,
+        sessionId,
+        idempotencyKey,
+        kind,
+        definition,
+        State.DRAFT,
+        null,
+        null,
+        null,
+        null,
+        null);
   }
 
   void open(Instant now) {

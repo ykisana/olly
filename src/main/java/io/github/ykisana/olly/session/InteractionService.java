@@ -50,14 +50,50 @@ public class InteractionService {
   }
 
   public Interaction create(UUID sessionId, InteractionKind kind, JsonNode definition) {
-    Session session = requireOpenSession(sessionId);
+    return create(sessionId, kind, definition, null);
+  }
+
+  /**
+   * Creates a draft, or returns the interaction that an earlier request with the same key created
+   * in the session, whatever has become of it since.
+   *
+   * @param idempotencyKey a UUID, or null to always create one
+   * @throws IdempotencyKeyReusedException if that one has another kind or definition
+   */
+  public Interaction create(
+      UUID sessionId, InteractionKind kind, JsonNode definition, String idempotencyKey) {
+    UUID key = InvalidIdempotencyKeyException.requireValid(idempotencyKey);
+    Optional<Interaction> created = findCreated(sessionId, key);
+    if (created.isEmpty()) {
+      requireOpenSession(sessionId);
+    }
     String stored = json.writeValueAsString(types.require(kind).validate(definition));
     if (stored.length() > MAX_DEFINITION_LENGTH) {
       throw new InvalidInteractionDefinitionException(
           "The definition is longer than " + MAX_DEFINITION_LENGTH + " characters.");
     }
-    return interactions.save(
-        Interaction.draft(Ids.newId(), session.getTenantId(), sessionId, kind, stored));
+    if (created.isEmpty()) {
+      try {
+        return interactions.save(
+            Interaction.draft(
+                Ids.newId(), tenants.currentTenantId(), sessionId, key, kind, stored));
+      } catch (RuntimeException e) {
+        if (!SessionService.isDuplicateKey(e)) {
+          throw e;
+        }
+        created = findCreated(sessionId, key); // The other request was faster.
+      }
+    }
+    return created
+        .filter(same -> same.getKind().equals(kind) && same.getDefinition().equals(stored))
+        .orElseThrow(() -> new IdempotencyKeyReusedException(key));
+  }
+
+  private Optional<Interaction> findCreated(UUID sessionId, UUID idempotencyKey) {
+    return idempotencyKey == null
+        ? Optional.empty()
+        : interactions.findByTenantIdAndSessionIdAndIdempotencyKey(
+            tenants.currentTenantId(), sessionId, idempotencyKey);
   }
 
   public Optional<Interaction> find(UUID id) {

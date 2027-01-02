@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class SessionTests {
 
   private static Session openSession() {
-    return Session.open(UUID.randomUUID(), UUID.randomUUID(), "ABC234", SessionKind.POLL);
+    return Session.open(UUID.randomUUID(), UUID.randomUUID(), "ABC234", null, SessionKind.POLL);
   }
 
   @Test
