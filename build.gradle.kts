@@ -33,7 +33,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.flywaydb:flyway-database-postgresql")
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1")
     implementation("com.bucket4j:bucket4j_jdk17-core:8.24.0")
     implementation("com.fasterxml.uuid:java-uuid-generator:5.2.1")
     implementation("com.github.ben-manes.caffeine:caffeine")
