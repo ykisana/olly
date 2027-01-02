@@ -1297,7 +1297,16 @@
     },
     "/api/v1/rooms/join" : {
       "post" : {
+        "description" : "Send a room token of your own, 32 random bytes in Base64 for URLs without padding, to repeat the request safely if its answer gets lost. Olly makes one up otherwise.",
         "operationId" : "joinRoom",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "X-Room-Token",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1779,6 +1788,7 @@
         "tags" : [ "Rooms" ]
       },
       "post" : {
+        "description" : "Send a room token of your own, 32 random bytes in Base64 for URLs without padding, to repeat the request safely if its answer gets lost. Olly makes one up otherwise.",
         "operationId" : "openRoom",
         "parameters" : [ {
           "in" : "path",
@@ -1786,6 +1796,13 @@
           "required" : true,
           "schema" : {
             "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "X-Room-Token",
+          "required" : false,
+          "schema" : {
             "type" : "string"
           }
         } ],

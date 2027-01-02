@@ -9,7 +9,11 @@ extend type Query {
 
 extend type Mutation {
   "Opens an authoritative room for an open session and returns the host token once."
-  openRoom(sessionId: ID!): OpenedRoom!
+  openRoom(
+    sessionId: ID!
+    "32 random bytes in Base64 for URLs without padding, to repeat the mutation safely if its answer gets lost. Olly makes one up otherwise."
+    hostToken: String
+  ): OpenedRoom!
   "Joins an active room by session join code and returns a resume token once."
   joinRoom(input: JoinRoomInput!): JoinedRoom!
   "Reconnects a host or participant to a room with their token."
@@ -21,6 +25,8 @@ extend type Mutation {
 input JoinRoomInput {
   joinCode: String!
   displayName: String!
+  "32 random bytes in Base64 for URLs without padding, to repeat the mutation safely if its answer gets lost. Olly makes one up otherwise."
+  resumeToken: String
 }
 
 input SendRoomInput {

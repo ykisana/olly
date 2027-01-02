@@ -62,18 +62,28 @@ public class RoomService {
    * Opens an authoritative room for an open session whose kind has a registered {@link RoomGame}.
    */
   public OpenedRoom openForSession(UUID sessionId) {
+    return openForSession(sessionId, null);
+  }
+
+  /**
+   * @param chosenToken makes a repeated request return the same room, or null for a new token
+   */
+  public OpenedRoom openForSession(UUID sessionId, String chosenToken) {
+    String hostToken = RoomTokens.require(chosenToken);
+    UUID roomId = RoomTokens.id(sessionId, hostToken);
     Session session =
         sessions.find(sessionId).orElseThrow(() -> new SessionNotFoundException(sessionId));
     if (session.getState() != Session.State.OPEN) {
       throw new RoomStateException("Session " + sessionId + " is closed.");
     }
     games.require(session.getKind());
-    if (stateStore.findBySessionId(sessionId).isPresent()) {
+    if (stateStore
+        .findBySessionId(sessionId)
+        .filter(room -> !room.roomId().equals(roomId))
+        .isPresent()) {
       throw new RoomStateException("Session " + sessionId + " already has an active room.");
     }
 
-    UUID roomId = Ids.newId();
-    String hostToken = RoomTokens.generate();
     String tokenHash = RoomTokens.hash(hostToken);
     RoomCommand command =
         RoomCommand.open(
@@ -115,10 +125,17 @@ public class RoomService {
 
   /** Joins an active room via its session join code and issues a participant resume token. */
   public JoinedRoom joinByCode(String joinCode, String displayName) {
+    return joinByCode(joinCode, displayName, null);
+  }
+
+  /**
+   * @param chosenToken makes a repeated request return the same seat, or null for a new token
+   */
+  public JoinedRoom joinByCode(String joinCode, String displayName, String chosenToken) {
+    String resumeToken = RoomTokens.require(chosenToken);
     if (joinCode == null || joinCode.isBlank()) {
       throw new IllegalArgumentException("Join code must not be blank.");
     }
-    Participant validated = new Participant(Ids.newId(), displayName, clock.instant());
     Session session =
         sessions
             .findByJoinCode(joinCode.strip())
@@ -133,8 +150,19 @@ public class RoomService {
                 new RoomNotFoundException(
                     "No active room matches join code '" + joinCode.strip() + "'."));
 
-    String resumeToken = RoomTokens.generate();
+    Participant validated =
+        new Participant(
+            RoomTokens.id(snapshot.roomId(), resumeToken), displayName, clock.instant());
     String tokenHash = RoomTokens.hash(resumeToken);
+    if (chosenToken != null) {
+      RoomEnvelope room = json.readValue(snapshot.state(), RoomEnvelope.class);
+      if (room.isHost(tokenHash)) {
+        throw new IllegalArgumentException("The host's token can't take a seat too.");
+      }
+      if (room.participant(validated.id()).isPresent()) {
+        return seat(snapshot.roomId(), resumeToken);
+      }
+    }
     RoomCommand command =
         RoomCommand.join(
             Ids.newId(),
@@ -145,6 +173,10 @@ public class RoomService {
             validated.joinedAt());
     RoomCommandTracker.Outcome outcome =
         dispatchWithNewToken(snapshot.roomId(), command, tokenHash);
+    if (chosenToken != null) {
+      // An equal request may have been faster, with another name.
+      return seat(snapshot.roomId(), resumeToken);
+    }
     return new JoinedRoom(
         snapshot.roomId(),
         snapshot.sessionId(),
@@ -154,6 +186,19 @@ public class RoomService {
         outcome.version(),
         outcome.nextDeadline(),
         outcome.view());
+  }
+
+  private JoinedRoom seat(UUID roomId, String resumeToken) {
+    ResumedRoom seat = resume(roomId, resumeToken);
+    return new JoinedRoom(
+        seat.roomId(),
+        seat.sessionId(),
+        seat.participantId(),
+        seat.displayName(),
+        resumeToken,
+        seat.version(),
+        seat.nextDeadline(),
+        seat.view());
   }
 
   /**

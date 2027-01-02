@@ -40,11 +40,17 @@ class RoomController {
     this.rooms = rooms;
   }
 
+  @Operation(
+      description =
+          "Send a room token of your own, 32 random bytes in Base64 for URLs without padding, to"
+              + " repeat the request safely if its answer gets lost. Olly makes one up otherwise.")
   @PostMapping(path = "/sessions/{sessionId}/room", version = "v1")
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<OpenedRoomResponse> openRoom(
-      @PathVariable UUID sessionId, UriComponentsBuilder uri) {
-    OpenedRoom opened = rooms.openForSession(sessionId);
+      @PathVariable UUID sessionId,
+      @RequestHeader(name = "X-Room-Token", required = false) String token,
+      UriComponentsBuilder uri) {
+    OpenedRoom opened = rooms.openForSession(sessionId, token);
     URI location = uri.path("/api/v1/rooms/{id}").buildAndExpand(opened.roomId()).toUri();
     return ResponseEntity.created(location).body(OpenedRoomResponse.from(opened));
   }
@@ -66,10 +72,17 @@ class RoomController {
             () -> new RoomNotFoundException("Session " + sessionId + " has no active room."));
   }
 
+  @Operation(
+      description =
+          "Send a room token of your own, 32 random bytes in Base64 for URLs without padding, to"
+              + " repeat the request safely if its answer gets lost. Olly makes one up otherwise.")
   @PostMapping(path = "/rooms/join", version = "v1")
   @ResponseStatus(HttpStatus.CREATED)
-  JoinedRoomResponse joinRoom(@Valid @RequestBody JoinRoomRequest request) {
-    return JoinedRoomResponse.from(rooms.joinByCode(request.joinCode(), request.displayName()));
+  JoinedRoomResponse joinRoom(
+      @RequestHeader(name = "X-Room-Token", required = false) String token,
+      @Valid @RequestBody JoinRoomRequest request) {
+    return JoinedRoomResponse.from(
+        rooms.joinByCode(request.joinCode(), request.displayName(), token));
   }
 
   @PostMapping(path = "/rooms/{roomId}/resume", version = "v1")

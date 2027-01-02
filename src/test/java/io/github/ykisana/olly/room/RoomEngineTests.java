@@ -1,5 +1,6 @@
 package io.github.ykisana.olly.room;
 
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -26,6 +27,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -155,6 +158,44 @@ class RoomEngineTests {
 
     assertThatThrownBy(() -> rooms.resume(opened.roomId(), "wrong-token"))
         .isInstanceOf(InvalidRoomTokenException.class);
+  }
+
+  @Test
+  void repeatedRequestsGetTheSameRoomAndSeat() {
+    Session session = sessions.create(SessionKind.PROMPT);
+    String hostToken = RoomTokens.generate();
+    String aliceToken = RoomTokens.generate();
+
+    OpenedRoom opened = rooms.openForSession(session.getId(), hostToken);
+    OpenedRoom openedAgain = rooms.openForSession(session.getId(), hostToken);
+    List<JoinedRoom> seats =
+        IntStream.range(0, 8)
+            .mapToObj(i ->
+                supplyAsync(
+                    () -> rooms.joinByCode(session.getJoinCode(), "Alice " + i, aliceToken)))
+            .toList()
+            .stream()
+            .map(CompletableFuture::join)
+            .toList();
+    JoinedRoom alice = seats.getFirst();
+    JoinedRoom renamed = rooms.joinByCode(session.getJoinCode(), "Alicia", aliceToken);
+    JoinedRoom bob = rooms.joinByCode(session.getJoinCode(), "Bob", RoomTokens.generate());
+
+    assertThat(openedAgain.roomId()).isEqualTo(opened.roomId());
+    assertThat(openedAgain.hostToken()).isEqualTo(hostToken);
+    assertThatThrownBy(() -> rooms.openForSession(session.getId(), RoomTokens.generate()))
+        .isInstanceOf(RoomStateException.class);
+    assertThatThrownBy(() -> rooms.joinByCode(session.getJoinCode(), "Hanna", hostToken))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(seats).extracting(JoinedRoom::participantId).containsOnly(alice.participantId());
+    assertThat(seats).extracting(JoinedRoom::displayName).containsOnly(alice.displayName());
+    assertThat(renamed.displayName()).isEqualTo(alice.displayName());
+    assertThat(renamed.view().get("yourSecret").stringValue())
+        .isEqualTo("secret-" + alice.displayName());
+    assertThat(bob.participantId()).isNotEqualTo(alice.participantId());
+    assertThat(rooms.resume(opened.roomId(), aliceToken).participantId())
+        .isEqualTo(alice.participantId());
+    assertThat(rooms.find(opened.roomId()).orElseThrow().participantCount()).isEqualTo(2);
   }
 
   @Test
