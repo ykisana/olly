@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1
-FROM eclipse-temurin:25-jdk AS build
+# The JAR is the same for every platform.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk AS build
 WORKDIR /build
-COPY gradlew build.gradle.kts settings.gradle.kts ./
+COPY gradlew *.gradle.kts gradle.properties ./
 COPY gradle gradle
 COPY src src
-RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar
+ARG VERSION=0.0.1-SNAPSHOT
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar -Pversion=$VERSION
 RUN java -Djarmode=tools -jar build/libs/olly.jar extract --layers --destination extracted
 
 FROM eclipse-temurin:25-jre
