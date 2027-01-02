@@ -8,6 +8,8 @@ import io.github.ykisana.olly.OllyProperties.NodeSettings.Role;
 import io.github.ykisana.olly.OllyProperties.PubSubSettings;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
@@ -187,6 +189,29 @@ class OllyPropertiesTests {
     runner
         .withPropertyValues("olly.mode=cluster", "olly.pubsub.type=redis")
         .run(context -> assertFailsMentioning(context, "olly.event-log.type"));
+  }
+
+  @Test
+  void eventsForKafkaNeedKafka() {
+    runner
+        .withPropertyValues("olly.integration.kafka-topic=olly.events")
+        .run(context -> assertFailsMentioning(context, "olly.integration.kafka-topic"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "olly.votes",
+        "olly_votes",
+        "olly.room-inputs",
+        "olly-core-vote-streams-vote-partials-repartition",
+        "olly events",
+        "..",
+      })
+  void eventsForKafkaNeedAValidTopicOfTheirOwn(String topic) {
+    runner
+        .withPropertyValues("olly.event-log.type=kafka", "olly.integration.kafka-topic=" + topic)
+        .run(context -> assertFailsMentioning(context, "olly.integration.kafka-topic"));
   }
 
   @Test

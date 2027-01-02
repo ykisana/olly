@@ -43,3 +43,4 @@ For more information on ADRs, read [this blog post by Michael Nygard](https://co
 | [0024](0024-claim-webhook-deliveries-with-a-lease.md) | Claim webhook deliveries with a lease | Accepted |
 | [0025](0025-limit-requests-on-each-instance.md) | Limit requests on each instance | Accepted |
 | [0026](0026-deploy-to-kubernetes-with-kustomize.md) | Deploy to Kubernetes with Kustomize | Accepted |
+| [0027](0027-send-cloudevents-to-kafka.md) | Send CloudEvents to Kafka from an outbox table | Accepted |

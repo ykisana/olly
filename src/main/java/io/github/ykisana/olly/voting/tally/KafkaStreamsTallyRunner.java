@@ -80,7 +80,7 @@ class KafkaStreamsTallyRunner implements SmartLifecycle, ApplicationRunner {
     this(
         kafka.bootstrapServers(),
         kafka.votesTopic(),
-        kafka.consumerGroup() + "-vote-streams",
+        kafka.voteStreamsApplication(),
         kafka.replicationFactor(),
         topics,
         publisher,
