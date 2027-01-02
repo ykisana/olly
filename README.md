@@ -99,6 +99,7 @@ Tenants can register outbound webhooks at `/api/v1/webhooks` (or GraphQL `create
 - Each delivery is signed with `X-Olly-Signature: t=<epoch>,v1=<hex-hmac-sha256>` over `<epoch>.<body>` using the webhook's `whsec_` signing secret (returned once at creation), along with `X-Olly-Timestamp` and `X-Olly-Webhook-Id`.
 - SSRF protection enforces `https://` and globally routable IPv4/IPv6 addresses both on registration and immediately before connecting, with HTTP redirects disabled (`Redirect.NEVER`). Set `olly.integration.allow-private-webhook-urls=true` only in local development or tests.
 - Deliveries can arrive more than once and out of order, so skip events whose CloudEvent `id` you've already handled.
+- With Kafka, `olly.integration.kafka-topic` also sends the [same events](docs/contracts/cloudevents/README.md#kafka) of every tenant to a topic.
 - Failed deliveries retry with exponential backoff and trip a per-webhook circuit breaker after repeated failures without stalling other webhooks (see [ADR 0018](docs/adr/0018-deliver-cloudevents-over-signed-webhooks.md)).
 
 ## Configuration
@@ -146,6 +147,7 @@ Set these as properties (`olly.*`) or as environment variables.
 | `olly.integration.circuit-failure-threshold` | `OLLY_INTEGRATION_CIRCUITFAILURETHRESHOLD` | `5` | consecutive failures before opening a webhook's circuit breaker |
 | `olly.integration.circuit-cooldown` | `OLLY_INTEGRATION_CIRCUITCOOLDOWN` | `5m` | how long an open webhook circuit breaker skips delivery attempts |
 | `olly.integration.delivery-retention` | `OLLY_INTEGRATION_DELIVERYRETENTION` | *(keep all)* | how long to keep a webhook delivery after it's delivered or given up, such as `30d` |
+| `olly.integration.kafka-topic` | `OLLY_INTEGRATION_KAFKATOPIC` | *(none)* | Kafka topic that gets every tenant's CloudEvents too; needs `olly.event-log.type=kafka` |
 
 ### Rate limits
 

@@ -33,6 +33,16 @@ public record OllyProperties(
     limits = limits == null ? LimitSettings.defaults() : limits;
     ui = ui == null ? new UiSettings(true) : ui;
     integration = integration == null ? IntegrationSettings.defaults() : integration;
+    if (integration.kafkaTopic() != null) {
+      if (eventLog.type() != EventLogSettings.Type.KAFKA) {
+        throw new IllegalArgumentException(
+            "olly.integration.kafka-topic needs olly.event-log.type=kafka.");
+      }
+      if (eventLog.kafka().owns(integration.kafkaTopic())) {
+        throw new IllegalArgumentException(
+            "olly.integration.kafka-topic must not be one of Olly's own topics.");
+      }
+    }
     switch (mode) {
       case STANDALONE -> {
         if (!node.runsAllRoles()) {
@@ -204,6 +214,19 @@ public record OllyProperties(
 
       public String roomInputsTopic() {
         return topicPrefix + ".room-inputs";
+      }
+
+      /** The Kafka Streams application that counts votes, which starts the names of its topics. */
+      public String voteStreamsApplication() {
+        return consumerGroup + "-vote-streams";
+      }
+
+      /** Kafka takes names that differ only in . and _ for the same one. */
+      boolean owns(String topic) {
+        String name = topic.replace('.', '_');
+        return name.equals(votesTopic().replace('.', '_'))
+            || name.equals(roomInputsTopic().replace('.', '_'))
+            || name.startsWith(voteStreamsApplication().replace('.', '_') + "-");
       }
     }
   }
@@ -401,6 +424,8 @@ public record OllyProperties(
    * @param circuitCooldown How long an open circuit breaker skips deliveries for a failing webhook.
    * @param deliveryRetention How long to keep a delivery after it's delivered or given up. Not set
    *     by default, which keeps every delivery.
+   * @param kafkaTopic Kafka topic that gets every tenant's CloudEvents. Not set by default, which
+   *     sends them to webhooks only.
    */
   public record IntegrationSettings(
       @DefaultValue("false") boolean allowPrivateWebhookUrls,
@@ -408,8 +433,15 @@ public record OllyProperties(
       @DefaultValue("5") int maxDeliveryAttempts,
       @DefaultValue("5") int circuitFailureThreshold,
       @DefaultValue("PT5M") Duration circuitCooldown,
-      Duration deliveryRetention) {
+      Duration deliveryRetention,
+      String kafkaTopic) {
     public IntegrationSettings {
+      kafkaTopic = kafkaTopic == null || kafkaTopic.isBlank() ? null : kafkaTopic.strip();
+      if (kafkaTopic != null && !kafkaTopic.matches("(?!\\.\\.?$)[a-zA-Z0-9._-]{1,249}")) {
+        throw new IllegalArgumentException(
+            "olly.integration.kafka-topic must be 1 to 249 letters, digits, ., _ or -, and not just"
+                + " . or ...");
+      }
       if (retryBaseDelay == null || retryBaseDelay.isNegative() || retryBaseDelay.isZero()) {
         throw new IllegalArgumentException("olly.integration.retry-base-delay must be positive.");
       }
@@ -431,7 +463,7 @@ public record OllyProperties(
 
     public static IntegrationSettings defaults() {
       return new IntegrationSettings(
-          false, Duration.ofSeconds(1), 5, 5, Duration.ofMinutes(5), null);
+          false, Duration.ofSeconds(1), 5, 5, Duration.ofMinutes(5), null, null);
     }
   }
 }
